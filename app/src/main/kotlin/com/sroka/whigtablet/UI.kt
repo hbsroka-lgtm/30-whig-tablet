@@ -84,8 +84,15 @@ private fun org.json.JSONObject.str(key: String): String? =
 
 @Composable
 fun App(ha: Ha, prefs: SharedPreferences) {
-    Box(Modifier.fillMaxSize().background(backdrop)) {
-        if (ha.signedIn) RemoteScreen(ha, prefs) else SignIn(ha)
+    // Surface makes the background opaque and sets white as the default text color.
+    androidx.compose.material3.Surface(
+        Modifier.fillMaxSize(),
+        color = Color(0xFF0E1116),
+        contentColor = Color.White,
+    ) {
+        Box(Modifier.fillMaxSize().background(backdrop)) {
+            if (ha.signedIn) RemoteScreen(ha, prefs) else SignIn(ha)
+        }
     }
 }
 
