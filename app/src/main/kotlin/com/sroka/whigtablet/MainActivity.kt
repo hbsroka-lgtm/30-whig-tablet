@@ -9,12 +9,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         startForegroundService(Intent(this, MotionService::class.java))
-        val ha = Ha(getSharedPreferences("whig", MODE_PRIVATE))
+        val prefs = getSharedPreferences("whig", MODE_PRIVATE)
+        val ha = Ha(prefs)
         setContent {
             // Lit while in use; once set down for a minute the screen may time out.
             val resting = Motion.resting.value
@@ -24,13 +29,29 @@ class MainActivity : ComponentActivity() {
             }
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFF5AA9FF),
-                    background = Color(0xFF0E1116),
-                    surface = Color(0xFF161B22),
+                    primary = Color(0xFF5CB0FF),
+                    background = Color(0xFF070B14),
+                    surface = Color(0xFF111826),
                 ),
             ) {
-                App(ha, getSharedPreferences("whig", MODE_PRIVATE))
+                App(ha, prefs)
             }
         }
+    }
+
+    private fun hideBars() {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideBars()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideBars()
     }
 }
