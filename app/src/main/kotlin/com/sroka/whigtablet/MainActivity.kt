@@ -30,8 +30,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFF5CB0FF),
-                    background = Color(0xFF070B14),
-                    surface = Color(0xFF111826),
+                    background = Color(0xFF1B3366),
+                    surface = Color(0xFF27478C),
                 ),
             ) {
                 App(ha, prefs)

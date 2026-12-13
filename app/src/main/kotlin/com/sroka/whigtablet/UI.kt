@@ -109,25 +109,26 @@ private fun Modifier.glassPanel(radius: Dp): Modifier {
     val shape = RoundedCornerShape(radius)
     return this
         .clip(shape)
-        .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.11f), Color.White.copy(alpha = 0.04f))))
-        .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+        .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.10f))))
+        .border(1.dp, Color.White.copy(alpha = 0.28f), shape)
 }
 
 @Composable
 fun App(ha: Ha, prefs: SharedPreferences) {
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF070B14), contentColor = Color.White) {
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF1B3366), contentColor = Color.White) {
         Box(
             Modifier.fillMaxSize()
+                .background(Brush.linearGradient(listOf(Color(0xFF2B5CB8), Color(0xFF1B3366), Color(0xFF4A3590))))
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF1C3F7A).copy(alpha = 0.65f), Color.Transparent),
-                        center = Offset(250f, 150f), radius = 1100f,
+                        listOf(Color(0xFF7DB8FF).copy(alpha = 0.45f), Color.Transparent),
+                        center = Offset(300f, 100f), radius = 1300f,
                     ),
                 )
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF3A2A7A).copy(alpha = 0.35f), Color.Transparent),
-                        center = Offset(2200f, 1300f), radius = 1300f,
+                        listOf(Color(0xFFB07CFF).copy(alpha = 0.40f), Color.Transparent),
+                        center = Offset(2200f, 1300f), radius = 1400f,
                     ),
                 ),
         ) {
@@ -421,7 +422,7 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
                 contentAlignment = Alignment.Center,
             ) {
                 Text(label, fontSize = 17.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (on) Color.White else Color.White.copy(alpha = 0.65f))
+                    color = if (on) Color.White else Color.White.copy(alpha = 0.8f))
             }
         }
     }
@@ -468,7 +469,7 @@ private fun GlassButton(
     val fill = if (primary) {
         Brush.linearGradient(listOf(blue, deepBlue))
     } else {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.05f)))
+        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.14f)))
     }
     Box(
         Modifier
@@ -477,7 +478,7 @@ private fun GlassButton(
             .then(if (primary) Modifier.shadow(18.dp, CircleShape, ambientColor = deepBlue, spotColor = deepBlue) else Modifier)
             .clip(CircleShape)
             .background(fill)
-            .border(1.dp, Color.White.copy(alpha = if (primary) 0.25f else 0.14f), CircleShape)
+            .border(1.dp, Color.White.copy(alpha = if (primary) 0.4f else 0.28f), CircleShape)
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
