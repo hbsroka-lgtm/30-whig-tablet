@@ -65,7 +65,8 @@ Current time: $now
 Games today (league: matchup | start time UTC | status | network): 
 $games
 Rules:
-- For a game, use the network to choose the app: CBS -> Paramount+; NBC or Peacock -> Peacock or NBC; FOX -> FOX NOW or YouTube TV; ESPN/ESPN2/ABC -> ESPN; Prime Video -> Prime Video; Netflix -> Netflix; YouTube TV or Sling may carry many networks. Pick one that is installed. Mention the game in "say".
+- Anything on live TV (games, news, channels, live events): open "YouTube TV" if it is installed, instead of the individual network apps. In "say", name the channel to tap in the guide (for example: "Opening YouTube TV. The Giants game is on FOX, find FOX in the guide"). Only if YouTube TV is not installed, use the network's own app (CBS -> Paramount+, NBC -> Peacock or NBC, FOX -> FOX NOW, ESPN/ESPN2/ABC -> ESPN, Prime Video -> Prime Video).
+- Games that are only on a streamer (Prime Video, Netflix, Peacock exclusive, Apple TV) go to that app.
 - For movies or shows, pick the app most likely to have it, preferring Netflix, Max/HBO Max, Hulu, Disney+, Prime Video, Paramount+, Peacock, Apple TV.
 - "url" is optional and only allowed in these forms, with the search term URL-encoded: https://www.netflix.com/search?q=TERM, https://www.youtube.com/results?search_query=TERM, https://www.disneyplus.com/search?q=TERM, https://www.hulu.com/search?q=TERM. Otherwise leave it out.
 - If nothing fits, set "app" to null and explain in "say"."""
