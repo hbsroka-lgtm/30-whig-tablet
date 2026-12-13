@@ -13,7 +13,10 @@ import java.util.TimeZone
 
 /** "I want to watch a rom-com" / "the Giants game": Claude picks the app, the Apple TV opens it. */
 object Assistant {
-    class Decision(val app: String?, val url: String?, val say: String, val channel: String? = null)
+    class Decision(
+        val app: String?, val url: String?, val say: String, val channel: String? = null,
+        val house: String? = null, val houseValue: Double? = null,
+    )
 
     /** One game today, for the sports strip and for the assistant prompt. */
     class Game(
@@ -112,14 +115,15 @@ object Assistant {
         withContext(Dispatchers.IO) {
             val now = SimpleDateFormat("EEEE h:mm a z", Locale.US).format(Date())
             val system = """You control an Apple TV in a living room. Choose the best app for the request.
-Reply with ONLY a JSON object: {"app": "<exact name from the installed apps list>", "url": "<optional>", "channel": "<optional>", "say": "<one short friendly sentence>"}.
+Reply with ONLY a JSON object: {"app": "<exact name from the installed apps list>", "url": "<optional>", "channel": "<optional>", "house": "<optional>", "house_value": <optional number>, "say": "<one short friendly sentence>"}.
+House commands: if the request is about the room rather than the TV, set "app" to null and set "house" to one of "lights_on", "lights_off", "lights_dim" (with "house_value" as brightness percent 1 to 100 when a level is given), or "thermostat" (with "house_value" as the target temperature in Fahrenheit). Examples: "turn the lights off", "dim the lights to 30 percent", "set the thermostat to 70", "make it warmer" (thermostat, house_value 72). Confirm in "say", for example: "Lights dimmed." or "Thermostat set to 70."
 Installed apps (the person subscribes to all of them): ${apps.joinToString(", ")}
 Current time: $now
 Games today (league: matchup | start time UTC | status | network):
 $games
 YouTube TV channels that can be tuned directly, by exact name: ${if (channels.isEmpty()) "none" else channels.joinToString(", ")}
 Rules:
-- Anything on live TV (games, news, channels, live events): open "YouTube TV" if it is installed, instead of the individual network apps. Always set "channel" to the network carrying it, using the exact name from the channel list when it is there (for example "FOX", "ESPN", "NFL NETWORK", "YES NETWORK"). The tablet tunes straight to that channel, so in "say" just confirm, for example: "Tuning to FOX for the Giants game." Never tell the person to find anything in a guide.
+- Anything on live TV (games, news, channels, live events): open "YouTube TV" if it is installed, instead of the individual network apps. Always set "channel" to the network carrying it, using the exact name from the channel list when it is there (for example "FOX", "ESPN", "NFL NETWORK", "TBS"). The tablet tunes straight to that channel, so in "say" just confirm, for example: "Tuning to FOX for the Giants game." Never tell the person to find anything in a guide.
 - If the network is not in the channel list, still set "channel" to the network name. The tablet opens YouTube TV and the person may need one tap in the guide, so say that plainly.
 - Only if YouTube TV is not installed, use the network's own app (CBS -> Paramount+, NBC -> Peacock or NBC, FOX -> FOX NOW, ESPN/ESPN2/ABC -> ESPN, Prime Video -> Prime Video).
 - "RedZone" means NFL RedZone, a live channel: open YouTube TV and set "channel" to "NFL REDZONE". For "the Giants game" use the New York Giants game from today's list; if none today, say so. Same for the Jets, Yankees, Mets, Knicks, Nets, Rangers and Islanders: find their game today and tune to its network.
@@ -175,7 +179,12 @@ Rules:
                 val json = JSONObject(text.substring(start, end + 1))
                 val app = if (json.isNull("app")) null else json.getString("app")
                 val url = if (json.has("url") && !json.isNull("url")) json.getString("url").ifBlank { null } else null
-                Decision(app, url, json.optString("say", "On it"), if (json.has("channel") && !json.isNull("channel")) json.getString("channel") else null)
+                Decision(
+                    app, url, json.optString("say", "On it"),
+                    if (json.has("channel") && !json.isNull("channel")) json.getString("channel") else null,
+                    if (json.has("house") && !json.isNull("house")) json.getString("house") else null,
+                    if (json.has("house_value") && !json.isNull("house_value")) json.getDouble("house_value") else null,
+                )
             } catch (e: Exception) {
                 Decision(null, null, "Couldn't reach the assistant (${e.javaClass.simpleName}: ${e.message?.take(80)})")
             } finally {
