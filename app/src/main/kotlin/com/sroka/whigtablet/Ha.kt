@@ -43,6 +43,9 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
         private set
     var message by mutableStateOf<String?>(null)
 
+    /** While tuning, service calls must not erase the header status. */
+    private var keepMessage = false
+
     /** False while Home Assistant can't be reached (the tablet's Wi-Fi may have dozed). */
     var online by mutableStateOf(true)
         private set
@@ -428,7 +431,7 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
     suspend fun call(domain: String, service: String, data: Map<String, Any?>, fast: Boolean = false) {
         if (wsCall(domain, service, data)) {
             online = true
-            message = null
+            if (!keepMessage) message = null
             return
         }
         try {
@@ -438,7 +441,7 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
             } else {
                 requestWithRetry("api/services/$domain/$service", jsonOf(data))
             }
-            message = null
+            if (!keepMessage) message = null
         } catch (e: Exception) {
             if (fast) {
                 online = false
@@ -582,49 +585,117 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
     }
 
     /**
-     * Reliable channel tune on Apple TV. Launch is always
-     * media_player.select_source for YouTube TV (in openApp). The channel
-     * link is tried first; tvOS may ignore it, so afterwards we check what
-     * Home Assistant says is playing and, if it is not the channel asked
-     * for, navigate YouTube TV search with remote commands instead.
+     * Channel tune on Apple TV. Reality check Dec 13, 2026: tvOS YouTube TV
+     * claims neither the youtubetv:// scheme nor the tv.youtube.com universal
+     * link, so play_media links are ignored and the app simply opens. We
+     * still try the link twice (cheap, and it may start working), verify
+     * strictly against the channel name Home Assistant reports, then fall
+     * back to driving YouTube TV search with remote commands. Header status
+     * is kept through the whole sequence so a tap never looks dead.
      */
     private suspend fun tuneWithFallback(label: String, link: String?) {
-        message = "Tuning $label on YouTube TV"
-        openApp("YouTube TV", link)
-        if (link == null) { message = null; return }
-        kotlinx.coroutines.delay(3000)
-        if (playingMatches(label)) { message = null; return }
-        message = "Link did not land, searching YouTube TV for $label"
-        searchNavigate(label)
-        message = null
+        keepMessage = true
+        try {
+            message = "Opening YouTube TV for $label"
+            val st = state(appleTv)
+            val wasOff = st == null || st.value in setOf("off", "standby", "unavailable", "unknown")
+            if (wasOff) watchTv()
+            call("media_player", "select_source", mapOf("entity_id" to appleTv, "source" to "YouTube TV"))
+            // Let the app fully open before sending anything else.
+            kotlinx.coroutines.delay(if (wasOff) 10000 else 6000)
+            if (link != null) {
+                val https = if (link.startsWith("youtubetv://watch/")) {
+                    "https://tv.youtube.com/watch/" + link.removePrefix("youtubetv://watch/")
+                } else link
+                repeat(2) { attempt ->
+                    message = "Tuning $label on YouTube TV (try ${attempt + 1})"
+                    call("media_player", "play_media", mapOf(
+                        "entity_id" to appleTv, "media_content_type" to "url",
+                        "media_content_id" to https))
+                    if (verifyPlaying(label, checks = 3)) {
+                        message = "Now playing $label"
+                        return
+                    }
+                }
+            }
+            message = "Link did not land, searching YouTube TV for $label"
+            if (searchNavigate(label)) {
+                message = "Now playing $label"
+            } else {
+                message = "Could not tune $label automatically. YouTube TV is open, pick it in Live or Search."
+            }
+        } finally {
+            keepMessage = false
+        }
     }
 
+    /** Poll Home Assistant a few times for a strict channel match. */
+    private suspend fun verifyPlaying(label: String, checks: Int): Boolean {
+        repeat(checks) {
+            kotlinx.coroutines.delay(2500)
+            if (playingMatches(label)) return true
+        }
+        return false
+    }
+
+    /**
+     * Strict match: YouTube TV must be the app, something must be playing,
+     * and the reported channel or program title must name the channel.
+     * A different live game on CBS must never pass for RedZone.
+     */
     private suspend fun playingMatches(label: String): Boolean {
-        val attrs = state(appleTv)?.attrs ?: return false
-        val hay = listOf("media_title", "media_channel", "channel_name", "media_series_title")
-            .joinToString(" ") { attrs.optString(it) }
-            .uppercase().replace(Regex("[^A-Z0-9]"), "")
-        val needle = label.uppercase().replace(Regex("[^A-Z0-9]"), "")
-            .removePrefix("NFL")
-        return needle.isNotEmpty() && hay.contains(needle)
+        val current = state(appleTv) ?: return false
+        if (current.value !in setOf("playing", "paused")) return false
+        val attrs = current.attrs
+        val app = attrs.optString("app_name")
+        if (app.isNotEmpty() && !app.contains("YouTube TV", ignoreCase = true)) return false
+        fun clean(v: String) = v.uppercase().replace(Regex("[^A-Z0-9]"), "")
+        val needle = clean(label).removePrefix("NFL")
+        if (needle.isEmpty()) return false
+        val channel = clean(attrs.optString("media_channel") + " " + attrs.optString("channel_name"))
+        if (channel.contains(needle)) return true
+        val title = clean(attrs.optString("media_title") + " " + attrs.optString("media_series_title"))
+        return title.contains(needle)
     }
 
-    /** YouTube TV search via remote: back to nav, up to the top bar, right
-     *  to Search, type the channel name, pick the first result. */
-    private suspend fun searchNavigate(label: String) {
+    /**
+     * YouTube TV search via remote, anchored to the right end of the top
+     * bar: back out of playback twice, up to the tabs, right until focus
+     * stops at the profile icon, one left lands on the search magnifier.
+     * Then type the channel name and pick the first result. If that opens
+     * a channel page instead of playing, one more select starts Watch live.
+     * Returns true only when Home Assistant confirms the channel playing.
+     */
+    private suspend fun searchNavigate(label: String): Boolean {
         val room = rooms[0]
         val apple = room.devices.first { it.kind == TVKind.APPLE_TV }
-        press(Key.BACK, apple, room)
-        kotlinx.coroutines.delay(1200)
-        repeat(3) { press(Key.UP, apple, room); kotlinx.coroutines.delay(350) }
-        repeat(6) { press(Key.RIGHT, apple, room); kotlinx.coroutines.delay(350) }
-        press(Key.OK, apple, room)
-        kotlinx.coroutines.delay(1800)
-        sendText(label)
-        kotlinx.coroutines.delay(2500)
-        press(Key.DOWN, apple, room)
-        kotlinx.coroutines.delay(600)
-        press(Key.OK, apple, room)
+        suspend fun tap(key: Key, pauseMs: Long) {
+            press(key, apple, room)
+            kotlinx.coroutines.delay(pauseMs)
+        }
+        message = "Searching YouTube TV for $label: opening search"
+        tap(Key.BACK, 1500)
+        tap(Key.BACK, 1500)
+        repeat(4) { tap(Key.UP, 450) }
+        repeat(10) { tap(Key.RIGHT, 300) }
+        tap(Key.LEFT, 600)
+        tap(Key.OK, 2500)
+        message = "Searching YouTube TV for $label: typing"
+        if (!sendText(label)) {
+            message = "Apple TV would not accept typed search for $label"
+            return false
+        }
+        kotlinx.coroutines.delay(4000)
+        message = "Searching YouTube TV for $label: picking result"
+        tap(Key.DOWN, 800)
+        tap(Key.OK, 3500)
+        if (verifyPlaying(label, checks = 2)) return true
+        // Channel page rather than playback: select again for Watch live.
+        tap(Key.OK, 3500)
+        if (verifyPlaying(label, checks = 2)) return true
+        tap(Key.DOWN, 800)
+        tap(Key.OK, 3500)
+        return verifyPlaying(label, checks = 2)
     }
 
     private val appleTv = "media_player.living_room_2_living_room_2"
