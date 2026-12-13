@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Input
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -46,7 +47,10 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.VolumeDown
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -206,6 +210,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     var dragging by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var inputOpen by remember { mutableStateOf(false) }
+    var lightsOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
@@ -239,6 +244,8 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
         }
     }
 
+    if (lightsOpen) LightsDialog(ha) { lightsOpen = false }
+
     val apps = StreamingApp.available(tv.kind)
     val shownApp = StreamingApp.all.firstOrNull {
         it.appleSource == subtitle || it.appleSource == title || it.name == subtitle || it.name == title
@@ -267,6 +274,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 prefs.edit().putString("device_living", room.devices[i].player).apply()
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                GlassButton(Icons.Filled.Lightbulb, "Lights", 48.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
                 Box {
                     GlassButton(Icons.Filled.Input, "Input", 48.dp) { inputOpen = true }
                     DropdownMenu(expanded = inputOpen, onDismissRequest = { inputOpen = false }) {
@@ -581,4 +589,76 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
         }
         Text("Swipe to move  ·  tap to select", color = Color.White.copy(alpha = 0.4f), fontSize = 18.sp, textAlign = TextAlign.Center)
     }
+}
+
+
+private val livingLights = listOf(
+    "Recessed" to "light.living_room_living_room_recessed",
+    "Chandeliers" to "light.living_room_chandeliers",
+)
+
+@Composable
+private fun LightsDialog(ha: Ha, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val on = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    val level = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            for ((_, id) in livingLights) {
+                ha.state(id)?.let { s ->
+                    on[id] = s.value == "on"
+                    if (s.attrs.has("brightness") && !s.attrs.isNull("brightness")) {
+                        level[id] = s.attrs.getInt("brightness") / 255f
+                    }
+                }
+            }
+            delay(3000)
+        }
+    }
+    fun turn(id: String, enable: Boolean, pct: Int? = null) {
+        on[id] = enable
+        scope.launch {
+            if (!enable) ha.call("light", "turn_off", mapOf("entity_id" to id))
+            else if (pct != null) ha.call("light", "turn_on", mapOf("entity_id" to id, "brightness_pct" to pct))
+            else ha.call("light", "turn_on", mapOf("entity_id" to id))
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = Color(0xFF223A73),
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = { Text("Living room lights", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = { livingLights.forEach { turn(it.second, true) } }) { Text("All on") }
+                    Button(onClick = { livingLights.forEach { turn(it.second, false) } }) { Text("All off") }
+                }
+                livingLights.forEach { (name, id) ->
+                    val isOn = on[id] == true
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(name, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                            Switch(checked = isOn, onCheckedChange = { turn(id, it) })
+                        }
+                        if (isOn) {
+                            var value by remember(id) { mutableStateOf(level[id] ?: 1f) }
+                            Slider(
+                                value = value,
+                                onValueChange = { value = it },
+                                onValueChangeFinished = { turn(id, true, (value * 100).toInt().coerceAtLeast(1)) },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color(0xFFFFD866),
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Done", color = Color.White) } },
+    )
 }
