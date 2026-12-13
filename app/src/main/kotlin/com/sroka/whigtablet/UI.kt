@@ -360,17 +360,6 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     var deviceStates by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var healthOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
-    var favorites by remember {
-        mutableStateOf(
-            (prefs.getString("favorites", null)?.split(",")?.filter { it.isNotBlank() }
-                ?: listOf("YouTube TV", "Netflix", "RedZone", "Gotham Sports", "ESPN", "Spotify"))
-        )
-    }
-    fun toggleFavorite(name: String) {
-        favorites = if (name in favorites) favorites - name else (favorites + name).takeLast(6)
-        prefs.edit().putString("favorites", favorites.joinToString(",")).apply()
-        announce(if (name in favorites) "$name pinned to favorites" else "$name removed from favorites")
-    }
     var menuOpen by remember { mutableStateOf(false) }
     var inputOpen by remember { mutableStateOf(false) }
     var lightsOpen by remember { mutableStateOf(false) }
@@ -693,7 +682,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                     var best = 0.dp
                     for (c in listOf(3, 4, 5, 6)) {
                         val rows = (tiles.size + c - 1) / c
-                        val fit = minOf((maxWidth - gap * (c - 1)) / c, (maxHeight - gap * (rows + 3)) / (rows + 3.0f))
+                        val fit = minOf((maxWidth - gap * (c - 1)) / c, (maxHeight - gap * (rows + 2)) / (rows + 2.0f))
                         if (fit > best) { best = fit; cols = c }
                     }
                     val g = best.coerceIn(50.dp, 170.dp)
@@ -703,28 +692,6 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                         verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        // Favorites: long-press any app tile to pin or unpin it.
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            favorites.forEach { name ->
-                                val fav = StreamingApp.all.firstOrNull { it.name == name }
-                                if (name == "RedZone") {
-                                    RedZoneTile(g * 0.78f) {
-                                        announce("Tuning RedZone…")
-                                        val id = Channels.idFor("NFL REDZONE", Assistant.parseChannels(prefs.getString("yt_channels", "") ?: ""))
-                                        enqueue { ha.watchRedZone(id) }
-                                    }
-                                } else if (fav != null) {
-                                    AppTile(fav, g * 0.78f,
-                                        onLongClick = { toggleFavorite(name) }) {
-                                        announce("Opening ${fav.name}…"); enqueue { ha.launch(fav, tv) }
-                                    }
-                                }
-                            }
-                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             GlassButton(Icons.Filled.ArrowBack, "Back", s) { press(Key.BACK) }
                             GlassButton(Icons.Filled.Menu, "Menu", s) { press(Key.MENU) }
@@ -739,7 +706,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                                 rowApps.forEach { app ->
                                     if (app != null) {
-                                        AppTile(app, g, onLongClick = { toggleFavorite(app.name) }) {
+                                        AppTile(app, g) {
                                             announce("Opening ${app.name}…"); enqueue { ha.launch(app, tv) }
                                         }
                                     } else {
