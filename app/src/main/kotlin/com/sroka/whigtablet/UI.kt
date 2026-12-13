@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
@@ -94,6 +95,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.channels.Channel
@@ -205,6 +208,16 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     }
     fun enqueue(job: suspend () -> Unit) { queue.trySend(job) }
     fun buzz() { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    var opening by remember { mutableStateOf<String?>(null) }
+    val feedbackScope = rememberCoroutineScope()
+    fun announce(message: String) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        opening = message
+        feedbackScope.launch {
+            delay(3500)
+            if (opening == message) opening = null
+        }
+    }
     fun press(key: Key) { buzz(); enqueue { ha.press(key, tv, room) } }
 
     var title by remember { mutableStateOf<String?>(null) }
@@ -250,6 +263,22 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     }
 
     if (lightsOpen) LightsDialog(ha) { lightsOpen = false }
+    opening?.let { message ->
+        Popup(alignment = Alignment.BottomCenter, offset = IntOffset(0, -90)) {
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(Color(0xFF0E1B3D).copy(alpha = 0.94f))
+                    .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(32.dp))
+                    .padding(horizontal = 30.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(26.dp), color = Color.White, strokeWidth = 3.dp)
+                Text(message, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
     if (assistOpen) AssistantDialog(ha, prefs) { assistOpen = false }
 
     val apps = StreamingApp.available(tv.kind)
@@ -284,7 +313,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                     Modifier
                         .clip(RoundedCornerShape(26.dp))
                         .background(Brush.linearGradient(listOf(blue, deepBlue)))
-                        .clickable { buzz(); enqueue { ha.watchTv() } }
+                        .clickable { announce("Starting TV…"); enqueue { ha.watchTv() } }
                         .padding(horizontal = 22.dp, vertical = 13.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text("Watch TV", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
@@ -409,7 +438,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                         apps.chunked(cols).forEach { rowApps ->
                             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                                 rowApps.forEach { app ->
-                                    AppTile(app, g) { buzz(); enqueue { ha.launch(app, tv) } }
+                                    AppTile(app, g) { announce("Opening ${app.name}…"); enqueue { ha.launch(app, tv) } }
                                 }
                             }
                         }
