@@ -191,6 +191,14 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     var volume by remember { mutableStateOf<Float?>(null) }
     var dragging by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var note by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<Updater.Found?>(null) }
+    LaunchedEffect(Unit) {
+        found = Updater.check(context)
+        if (found?.newer == true) note = "Update available: open ⋮ and tap Update app"
+    }
 
     // Checks the TV every few seconds. If the tablet's Wi-Fi dozed, this reconnects by itself.
     LaunchedEffect(tv.player) {
@@ -225,7 +233,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Living Room", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                val status = if (!ha.online) "Reconnecting to Home Assistant…" else ha.message
+                val status = if (!ha.online) "Reconnecting to Home Assistant…" else ha.message ?: note
                 Text(
                     status ?: "30 Whig",
                     fontSize = 13.sp,
@@ -248,6 +256,22 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                     GlassButton(Icons.Filled.MoreVert, "More", 48.dp) { menuOpen = true }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(text = { Text("Turn off all TVs") }, onClick = { menuOpen = false; enqueue { ha.allOff() } })
+                        DropdownMenuItem(
+                            text = { Text(if (found?.newer == true) "Update app (new build)" else "Update app") },
+                            onClick = {
+                                menuOpen = false
+                                scope.launch {
+                                    note = "Checking for updates…"
+                                    val f = Updater.check(context)
+                                    found = f
+                                    note = when {
+                                        f == null -> "Couldn't reach GitHub. Try again"
+                                        !f.newer -> "You're on the latest build"
+                                        else -> { note = "Downloading update…"; Updater.install(context, f) }
+                                    }
+                                }
+                            },
+                        )
                         DropdownMenuItem(text = { Text("Sign out") }, onClick = { menuOpen = false; ha.signOut() })
                     }
                 }
