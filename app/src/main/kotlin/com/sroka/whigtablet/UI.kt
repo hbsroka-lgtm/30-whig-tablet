@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Input
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Mic
@@ -245,6 +246,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     var menuOpen by remember { mutableStateOf(false) }
     var inputOpen by remember { mutableStateOf(false) }
     var lightsOpen by remember { mutableStateOf(false) }
+    var homeOpen by remember { mutableStateOf(false) }
     var assistOpen by remember { mutableStateOf(false) }
     var assistPreset by remember { mutableStateOf<String?>(null) }
     var assistSpeak by remember { mutableStateOf(false) }
@@ -283,6 +285,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     }
 
     if (lightsOpen) LightsDialog(ha) { lightsOpen = false }
+    if (homeOpen) HomeDialog(ha) { homeOpen = false }
     opening?.let { message ->
         Popup(alignment = Alignment.BottomCenter, offset = IntOffset(0, -90)) {
             Row(
@@ -333,6 +336,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             Row(Modifier.padding(start = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 GlassButton(Icons.Filled.Mic, "Ask", 50.dp, tint = Color(0xFF7DFFB0)) { announce("Listening…"); assistSpeak = true; assistOpen = true }
                 GlassButton(Icons.Filled.Lightbulb, "Lights", 50.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
+                GlassButton(Icons.Filled.Tune, "Home", 50.dp, tint = Color(0xFFFF9F6B)) { homeOpen = true }
                 Box {
                     GlassButton(Icons.Filled.Input, "Input", 50.dp) { inputOpen = true }
                     DropdownMenu(expanded = inputOpen, onDismissRequest = { inputOpen = false }) {
@@ -669,6 +673,20 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
+            // Dot grid texture
+            val gap = 34.dp.toPx()
+            var gx = gap / 2
+            while (gx < size.width) {
+                var gy = gap / 2
+                while (gy < size.height) {
+                    drawCircle(Color.White.copy(alpha = 0.10f), radius = 1.6.dp.toPx(), center = Offset(gx, gy))
+                    gy += gap
+                }
+                gx += gap
+            }
+            // Center ring
+            drawCircle(Color.White.copy(alpha = 0.16f), radius = 46.dp.toPx(), center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+            drawCircle(Color.White.copy(alpha = 0.08f), radius = 40.dp.toPx(), center = center)
             finger?.let {
                 drawCircle(
                     Brush.radialGradient(listOf(blue.copy(alpha = 0.55f), Color.Transparent), center = it, radius = 120.dp.toPx()),
@@ -676,7 +694,11 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
                 )
             }
         }
-        Text("Swipe to move  ·  tap to select", color = Color.White.copy(alpha = 0.65f), fontSize = 20.sp, textAlign = TextAlign.Center)
+        Text("▲", color = Color.White.copy(alpha = 0.4f), fontSize = 22.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+        Text("▼", color = Color.White.copy(alpha = 0.4f), fontSize = 22.sp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+        Text("◀", color = Color.White.copy(alpha = 0.4f), fontSize = 22.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
+        Text("▶", color = Color.White.copy(alpha = 0.4f), fontSize = 22.sp, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp))
+        Text("OK", color = Color.White.copy(alpha = 0.7f), fontSize = 22.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -749,6 +771,97 @@ private fun LightsDialog(ha: Ha, onClose: () -> Unit) {
             }
         },
         confirmButton = { TextButton(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = onClose) { Text("Done", color = Color.White) } },
+    )
+}
+
+
+private const val THERMOSTAT = "climate.downstairs_downstairs"
+
+/** Sleep timer that outlives the dialog. */
+private object SleepTimer {
+    var endsAt by mutableStateOf(0L)
+    private var job: kotlinx.coroutines.Job? = null
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+    fun start(ha: Ha, minutes: Int) {
+        job?.cancel()
+        endsAt = System.currentTimeMillis() + minutes * 60_000L
+        job = scope.launch {
+            delay(minutes * 60_000L)
+            ha.allOff()
+            ha.call("media_player", "turn_off", mapOf("entity_id" to "media_player.living_room"))
+            endsAt = 0L
+        }
+    }
+    fun cancel() { job?.cancel(); endsAt = 0L }
+}
+
+@Composable
+private fun HomeDialog(ha: Ha, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var current by remember { mutableStateOf<Int?>(null) }
+    var target by remember { mutableStateOf<Int?>(null) }
+    var action by remember { mutableStateOf("") }
+    var vol by remember { mutableStateOf(0f) }
+    var track by remember { mutableStateOf("") }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            ha.state(THERMOSTAT)?.let { s ->
+                if (!s.attrs.isNull("current_temperature")) current = s.attrs.optDouble("current_temperature").toInt()
+                if (!s.attrs.isNull("temperature")) target = s.attrs.optDouble("temperature").toInt()
+                action = s.attrs.optString("hvac_action", "")
+            }
+            ha.state("media_player.living_room")?.let { s ->
+                if (!s.attrs.isNull("volume_level")) vol = s.attrs.optDouble("volume_level").toFloat()
+                track = listOf(s.attrs.optString("media_artist", ""), s.attrs.optString("media_title", "")).filter { it.isNotBlank() }.joinToString(" – ")
+            }
+            now = System.currentTimeMillis()
+            delay(3000)
+        }
+    }
+    fun setTarget(t: Int) {
+        target = t
+        scope.launch { ha.call("climate", "set_temperature", mapOf("entity_id" to THERMOSTAT, "temperature" to t)) }
+    }
+    val btn = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White)
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = Color(0xFF223A73),
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = { Text("Home", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("Thermostat · Downstairs", fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Button(colors = btn, onClick = { target?.let { setTarget((it - 1).coerceAtLeast(50)) } }) { Text("−", fontSize = 24.sp) }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(target?.let { "$it°" } ?: "--", fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                        Text("Now ${current ?: "--"}° ${if (action == "heating") "· heating" else ""}", fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
+                    }
+                    Button(colors = btn, onClick = { target?.let { setTarget((it + 1).coerceAtMost(90)) } }) { Text("+", fontSize = 24.sp) }
+                }
+                Text("Sonos", fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
+                if (track.isNotBlank()) Text(track, fontSize = 17.sp, maxLines = 1)
+                var v by remember(vol) { mutableStateOf(vol) }
+                Slider(
+                    value = v,
+                    onValueChange = { v = it },
+                    onValueChangeFinished = { scope.launch { ha.setVolume(v.toDouble(), "media_player.living_room") } },
+                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF5CB0FF), inactiveTrackColor = Color.White.copy(alpha = 0.25f)),
+                )
+                Text("Sleep timer", fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
+                val left = ((SleepTimer.endsAt - now) / 60_000L).coerceAtLeast(0)
+                if (SleepTimer.endsAt > 0) Text("TVs and Sonos turn off in about $left min", fontSize = 16.sp, color = Color(0xFFFFD866))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(30, 60, 90).forEach { m ->
+                        Button(colors = btn, onClick = { SleepTimer.start(ha, m); now = System.currentTimeMillis() }) { Text("$m min") }
+                    }
+                    if (SleepTimer.endsAt > 0) Button(colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8A3B3B), contentColor = Color.White), onClick = { SleepTimer.cancel() }) { Text("Cancel") }
+                }
+            }
+        },
+        confirmButton = { TextButton(colors = btn, onClick = onClose) { Text("Done", color = Color.White) } },
     )
 }
 
