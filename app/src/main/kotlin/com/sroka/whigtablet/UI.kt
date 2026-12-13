@@ -327,7 +327,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(26.dp))
-                        .background(Brush.linearGradient(listOf(blue, deepBlue)))
+                        .background(Brush.linearGradient(listOf(Color(0xFF3DDC84), Color(0xFF12A05A))))
                         .clickable { announce("Starting TV…"); enqueue { ha.watchTv() } }
                         .padding(horizontal = 22.dp, vertical = 13.dp),
                     contentAlignment = Alignment.Center,
@@ -405,6 +405,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                                 val target = room.speaker ?: tv.player
                                 Slider(
                                     value = level,
+                                    thumb = { Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White)) },
                                     onValueChange = { dragging = true; volume = it },
                                     onValueChangeFinished = {
                                         dragging = false
@@ -539,7 +540,7 @@ private fun GlassButton(
     val fill = if (primary) {
         Brush.linearGradient(listOf(blue, deepBlue))
     } else {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.14f)))
+        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.22f)))
     }
     Box(
         Modifier
