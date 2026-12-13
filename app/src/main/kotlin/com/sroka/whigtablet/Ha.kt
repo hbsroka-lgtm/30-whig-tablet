@@ -641,6 +641,46 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
     /** Cached state without a network round trip, for health checks. */
     fun cachedState(entity: String): EState? = stateCache[entity]
 
+    /** Every media_player Home Assistant currently reports, keyed by entity id. */
+    fun mediaPlayers(): Map<String, EState> =
+        stateCache.filterKeys { it.startsWith("media_player.") }
+
+    /**
+     * Recent viewing from HA history, for seeding Continue Watching.
+     * Returns (entity, attributes, lastChangedMillis) for playing states.
+     * Empty when history is unavailable or the recorder is off.
+     */
+    suspend fun historyPlaying(entities: List<String>, days: Int = 7): List<Triple<String, JSONObject, Long>> {
+        if (entities.isEmpty()) return emptyList()
+        return try {
+            val start = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(java.util.Date(System.currentTimeMillis() - days * 86_400_000L))
+            val filter = entities.take(16).joinToString(",")
+            val body = request("api/history/period/$start?filter_entity_id=$filter")
+            val root = org.json.JSONArray(body)
+            val out = mutableListOf<Triple<String, JSONObject, Long>>()
+            val parse = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            for (i in 0 until root.length()) {
+                val series = root.optJSONArray(i) ?: continue
+                for (j in 0 until series.length()) {
+                    val s = series.optJSONObject(j) ?: continue
+                    if (s.optString("state") != "playing") continue
+                    val attrs = s.optJSONObject("attributes") ?: continue
+                    val whenMs = try {
+                        parse.parse(s.optString("last_changed").take(19))?.time ?: 0L
+                    } catch (e: Exception) { 0L }
+                    out.add(Triple(s.optString("entity_id"), attrs, whenMs))
+                }
+            }
+            out
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
     /**
      * Types text on the Apple TV, for search boxes. Home Assistant exposes
      * this on some remote entities; when it does not, the call simply fails
