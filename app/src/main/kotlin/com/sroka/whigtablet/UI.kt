@@ -1691,6 +1691,7 @@ private fun ContinueWatchingDialog(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WatchRow(entry: WatchEntry, onRemove: () -> Unit, onClick: () -> Unit) {
     val haptic = LocalHapticFeedback.current
