@@ -1,5 +1,11 @@
 package com.sroka.whigtablet
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.SharedPreferences
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -31,6 +37,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Input
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -84,6 +91,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 private val blue = Color(0xFF5CB0FF)
 private val deepBlue = Color(0xFF2F6BFF)
@@ -191,6 +204,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     var volume by remember { mutableStateOf<Float?>(null) }
     var dragging by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var inputOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
@@ -198,6 +212,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     LaunchedEffect(Unit) {
         found = Updater.check(context)
         if (found?.newer == true) note = "Update available: open ⋮ and tap Update app"
+        else if (!Settings.canDrawOverlays(context)) note = "For auto-open at startup: ⋮ → Turn on auto-open"
     }
 
     // Checks the TV every few seconds. If the tablet's Wi-Fi dozed, this reconnects by itself.
@@ -251,6 +266,14 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 prefs.edit().putString("device_living", room.devices[i].player).apply()
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    GlassButton(Icons.Filled.Input, "Input", 48.dp) { inputOpen = true }
+                    DropdownMenu(expanded = inputOpen, onDismissRequest = { inputOpen = false }) {
+                        DropdownMenuItem(text = { Text("TV: HDMI (Apple TV)") }, onClick = { inputOpen = false; enqueue { ha.selectSource("media_player.living_room_frame_tv", "HDMI") } })
+                        DropdownMenuItem(text = { Text("TV: built-in apps") }, onClick = { inputOpen = false; enqueue { ha.selectSource("media_player.living_room_frame_tv", "TV") } })
+                        DropdownMenuItem(text = { Text("Soundbar: TV audio") }, onClick = { inputOpen = false; enqueue { ha.selectSource("media_player.living_room", "TV") } })
+                    }
+                }
                 GlassButton(Icons.Filled.PowerSettingsNew, "Power", 48.dp, tint = Color(0xFFFF6B6B)) { buzz(); enqueue { ha.power(tv) } }
                 Box {
                     GlassButton(Icons.Filled.MoreVert, "More", 48.dp) { menuOpen = true }
@@ -272,6 +295,25 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                                 }
                             },
                         )
+                        DropdownMenuItem(
+                            text = { Text(if (Settings.canDrawOverlays(context)) "Auto-open: on" else "Turn on auto-open at startup") },
+                            onClick = {
+                                menuOpen = false
+                                if (!Settings.canDrawOverlays(context)) {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+                                    )
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Exit app") },
+                            onClick = {
+                                menuOpen = false
+                                context.stopService(Intent(context, MotionService::class.java))
+                                context.findActivity()?.finishAndRemoveTask()
+                            },
+                        )
                         DropdownMenuItem(text = { Text("Sign out") }, onClick = { menuOpen = false; ha.signOut() })
                     }
                 }
@@ -289,7 +331,14 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             val right: @Composable (Modifier) -> Unit = { m ->
                 BoxWithConstraints(m) {
                     val gap = 12.dp
-                    val g = minOf((maxWidth - gap * 3) / 4, (maxHeight - 116.dp) / 5.7f).coerceIn(50.dp, 108.dp)
+                    var cols = 4
+                    var best = 0.dp
+                    for (c in listOf(3, 4, 6)) {
+                        val rows = (apps.size + c - 1) / c
+                        val fit = minOf((maxWidth - gap * (c - 1)) / c, (maxHeight - 64.dp - gap * (rows + 2)) / (rows + 2.7f))
+                        if (fit > best) { best = fit; cols = c }
+                    }
+                    val g = best.coerceIn(50.dp, 170.dp)
                     val s = g * 0.9f
                     Column(
                         Modifier.fillMaxSize(),
@@ -330,7 +379,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                                 )
                             }
                         }
-                        apps.chunked(4).forEach { rowApps ->
+                        apps.chunked(cols).forEach { rowApps ->
                             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                                 rowApps.forEach { app ->
                                     AppTile(app, g) { buzz(); enqueue { ha.launch(app, tv) } }

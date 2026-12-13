@@ -199,6 +199,9 @@ class Ha(private val prefs: SharedPreferences) {
         }
     }
 
+    suspend fun selectSource(entity: String, source: String) =
+        call("media_player", "select_source", mapOf("entity_id" to entity, "source" to source))
+
     suspend fun setVolume(level: Double, entity: String) =
         call("media_player", "volume_set", mapOf("entity_id" to entity, "volume_level" to level))
 
