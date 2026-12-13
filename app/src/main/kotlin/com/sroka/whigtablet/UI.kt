@@ -331,14 +331,6 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 prefs.edit().putString("device_living", room.devices[i].player).apply()
             }
             Row(Modifier.padding(start = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF3DDC84), Color(0xFF12A05A))))
-                        .clickable { announce("Starting TV…"); enqueue { ha.watchTv() } }
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text("Watch TV", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
                 GlassButton(Icons.Filled.Mic, "Ask", 50.dp, tint = Color(0xFF7DFFB0)) { announce("Listening…"); assistSpeak = true; assistOpen = true }
                 GlassButton(Icons.Filled.Lightbulb, "Lights", 50.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
                 Box {
@@ -400,6 +392,28 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             val left: @Composable (Modifier) -> Unit = { m ->
                 Column(m, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     NowPlaying(title, subtitle, shownApp, playing)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        QuickChip("💡 Lights on", Modifier.weight(1f)) {
+                            announce("Lights on"); enqueue { ha.call("light", "turn_on", mapOf("entity_id" to "light.living_room_lights", "brightness_pct" to 100)) }
+                        }
+                        QuickChip("Dim", Modifier.weight(1f)) {
+                            announce("Dimming lights"); enqueue { ha.call("light", "turn_on", mapOf("entity_id" to "light.living_room_lights", "brightness_pct" to 25)) }
+                        }
+                        QuickChip("Lights off", Modifier.weight(1f)) {
+                            announce("Lights off"); enqueue { ha.call("light", "turn_off", mapOf("entity_id" to "light.living_room_lights")) }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        QuickChip("TV: HDMI", Modifier.weight(1f)) {
+                            announce("Switching to HDMI"); enqueue { ha.selectSource("media_player.living_room_frame_tv", "HDMI") }
+                        }
+                        QuickChip("TV: apps", Modifier.weight(1f)) {
+                            announce("Switching to TV apps"); enqueue { ha.selectSource("media_player.living_room_frame_tv", "TV") }
+                        }
+                        QuickChip("Sound: TV", Modifier.weight(1f)) {
+                            announce("Soundbar to TV audio"); enqueue { ha.selectSource("media_player.living_room", "TV") }
+                        }
+                    }
                     TouchPad(Modifier.weight(1f).fillMaxWidth()) { press(it) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         GlassButton(Icons.Filled.VolumeOff, "Mute", 72.dp) { press(Key.MUTE) }
@@ -874,11 +888,11 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, a
 private fun QuickChip(label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier
-            .height(64.dp)
-            .glassPanel(32.dp)
+            .height(54.dp)
+            .glassPanel(27.dp)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+    ) { Text(label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
 }
 
 
