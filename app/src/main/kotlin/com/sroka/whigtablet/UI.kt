@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -359,6 +360,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     var positionAt by remember { mutableStateOf(0L) }
     var deviceStates by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var healthOpen by remember { mutableStateOf(false) }
+    var watchEntries by remember { mutableStateOf(WatchLog.load(prefs)) }
     var searchOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var inputOpen by remember { mutableStateOf(false) }
@@ -428,6 +430,66 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             }
             deviceStates = room.devices.associate { it.player to ha.state(it.player)?.value }
             delay(4000)
+        }
+    }
+
+    // Continue Watching: track every media_player in the house. Something that
+    // plays for at least 2 minutes earns a shortcut, kept only on this tablet.
+    LaunchedEffect(Unit) {
+        // Seed once from HA history so the row is not empty on day one.
+        if (!prefs.getBoolean("watch_seeded", false)) {
+            delay(6000)
+            val entities = ha.mediaPlayers().keys.toList()
+            val seeds = ha.historyPlaying(entities)
+                .mapNotNull { (entity, attrs, whenMs) ->
+                    watchEntryFrom(entity, attrs, whenMs)
+                }
+                .groupBy { it.key }
+                .values.map { group -> group.maxByOrNull { it.lastWatched }!! }
+                .sortedByDescending { it.lastWatched }
+                .take(12)
+            seeds.forEach { watchEntries = WatchLog.record(prefs, it) }
+            prefs.edit().putBoolean("watch_seeded", true).apply()
+        }
+        val candidates = mutableMapOf<String, Pair<String, Long>>()
+        val loggedAt = mutableMapOf<String, Long>()
+        while (true) {
+            val now = System.currentTimeMillis()
+            for ((entity, state) in ha.mediaPlayers()) {
+                if (state.value != "playing") {
+                    candidates.remove(entity)
+                    continue
+                }
+                val entry = watchEntryFrom(entity, state.attrs, now) ?: continue
+                val seen = candidates[entity]
+                if (seen == null || seen.first != entry.key) {
+                    candidates[entity] = entry.key to now
+                } else if (now - seen.second >= 120_000 &&
+                    now - (loggedAt[entry.key] ?: 0L) >= 600_000
+                ) {
+                    loggedAt[entry.key] = now
+                    watchEntries = WatchLog.record(prefs, entry)
+                }
+            }
+            delay(15_000)
+        }
+    }
+
+    fun openWatch(entry: WatchEntry) {
+        val overrides = Assistant.parseChannels(prefs.getString("yt_channels", "") ?: "")
+        val channelId = entry.channel?.let { Channels.idFor(it, overrides) }
+        when {
+            entry.app.equals("YouTube TV", true) && channelId != null -> {
+                announce("Tuning ${entry.channel}…")
+                enqueue { ha.tuneChannel(entry.channel, overrides) }
+            }
+            else -> {
+                val app = StreamingApp.all.firstOrNull {
+                    it.name.equals(entry.app, true) || it.appleSource.equals(entry.app, true)
+                }
+                announce("Opening ${entry.app}…")
+                enqueue { if (app != null) ha.launch(app, tv) else ha.openApp(entry.app, null) }
+            }
         }
     }
 
@@ -678,11 +740,12 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             val right: @Composable (Modifier) -> Unit = { m ->
                 BoxWithConstraints(m) {
                     val gap = 10.dp
+                    val extraRows = if (watchEntries.isEmpty()) 2 else 3
                     var cols = 4
                     var best = 0.dp
                     for (c in listOf(3, 4, 5, 6)) {
                         val rows = (tiles.size + c - 1) / c
-                        val fit = minOf((maxWidth - gap * (c - 1)) / c, (maxHeight - gap * (rows + 2)) / (rows + 2.0f))
+                        val fit = minOf((maxWidth - gap * (c - 1)) / c, (maxHeight - gap * (rows + extraRows)) / (rows + extraRows.toFloat()))
                         if (fit > best) { best = fit; cols = c }
                     }
                     val g = best.coerceIn(50.dp, 170.dp)
@@ -692,6 +755,23 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                         verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        if (watchEntries.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(gap),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                watchEntries.take(6).forEach { entry ->
+                                    WatchCard(
+                                        entry, g,
+                                        onRemove = {
+                                            watchEntries = WatchLog.remove(prefs, entry)
+                                            announce("Removed ${entry.title}")
+                                        },
+                                    ) { openWatch(entry) }
+                                }
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             GlassButton(Icons.Filled.ArrowBack, "Back", s) { press(Key.BACK) }
                             GlassButton(Icons.Filled.Menu, "Menu", s) { press(Key.MENU) }
@@ -1485,4 +1565,85 @@ private fun SearchDialog(ha: Ha, onClose: () -> Unit) {
             TextButton(onClick = onClose) { Text("Close") }
         },
     )
+}
+
+/** Builds a Continue Watching entry from a media_player's attributes, or null. */
+private fun watchEntryFrom(entity: String, attrs: org.json.JSONObject, whenMs: Long): WatchEntry? {
+    val app = attrs.str("app_name") ?: attrs.str("source") ?: return null
+    val title = attrs.str("media_series_title") ?: attrs.str("media_title") ?: return null
+    if (title.isBlank() || title.equals(app, true)) return null
+    // Skip music and generic screens; this row is for shows and channels.
+    if (attrs.str("media_content_type") == "music") return null
+    val channel = attrs.str("media_channel") ?: attrs.str("channel_name")
+        ?: if (app.equals("YouTube TV", true)) attrs.str("source") else null
+    val friendly = attrs.str("friendly_name")
+    val room = friendly?.takeUnless {
+        it.contains("Living Room", true) || it.equals("Apple TV", true)
+    }
+    return WatchEntry(
+        title = title,
+        app = normalizeAppName(app),
+        channel = channel?.takeUnless { it.equals(app, true) },
+        room = room,
+        lastWatched = whenMs,
+        count = 1,
+    )
+}
+
+/** Maps the names Apple TV reports onto the app names the grid uses. */
+private fun normalizeAppName(app: String): String = when (app.lowercase()) {
+    "amazon prime video", "prime video" -> "Prime Video"
+    "max", "hbo max" -> "HBO Max"
+    "tv", "apple tv", "apple tv+" -> "Apple TV"
+    "paramount+" -> "Paramount+"
+    "disney+" -> "Disney+"
+    else -> app
+}
+
+@androidx.compose.runtime.Composable
+private fun WatchCard(entry: WatchEntry, size: androidx.compose.ui.unit.Dp, onRemove: () -> Unit, onClick: () -> Unit) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val label = listOfNotNull(
+        entry.channel ?: entry.app,
+        entry.room,
+        WatchLog.relativeLabel(entry.lastWatched),
+    ).joinToString(" · ")
+    Column(
+        Modifier
+            .width(size * 1.7f)
+            .height(size * 0.78f)
+            .background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(14.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onRemove()
+                },
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            entry.title,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            label,
+            fontSize = 12.sp,
+            color = Color.White.copy(alpha = 0.65f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 3.dp),
+        )
+    }
 }
