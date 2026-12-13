@@ -576,9 +576,55 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
         call("media_player", "select_source", mapOf("entity_id" to "media_player.living_room", "source" to "TV"))
     }
 
-    /** Opens YouTube TV, tuned to RedZone when a channel link has been saved. */
+    /** Opens YouTube TV tuned to RedZone, with search navigation as fallback. */
     suspend fun watchRedZone(channelId: String?) {
-        openApp("YouTube TV", channelId?.let { "youtubetv://watch/$it" })
+        tuneWithFallback("NFL RedZone", channelId?.let { "youtubetv://watch/$it" })
+    }
+
+    /**
+     * Reliable channel tune on Apple TV. Launch is always
+     * media_player.select_source for YouTube TV (in openApp). The channel
+     * link is tried first; tvOS may ignore it, so afterwards we check what
+     * Home Assistant says is playing and, if it is not the channel asked
+     * for, navigate YouTube TV search with remote commands instead.
+     */
+    private suspend fun tuneWithFallback(label: String, link: String?) {
+        message = "Tuning $label on YouTube TV"
+        openApp("YouTube TV", link)
+        if (link == null) { message = null; return }
+        kotlinx.coroutines.delay(3000)
+        if (playingMatches(label)) { message = null; return }
+        message = "Link did not land, searching YouTube TV for $label"
+        searchNavigate(label)
+        message = null
+    }
+
+    private suspend fun playingMatches(label: String): Boolean {
+        val attrs = state(appleTv)?.attrs ?: return false
+        val hay = listOf("media_title", "media_channel", "channel_name", "media_series_title")
+            .joinToString(" ") { attrs.optString(it) }
+            .uppercase().replace(Regex("[^A-Z0-9]"), "")
+        val needle = label.uppercase().replace(Regex("[^A-Z0-9]"), "")
+            .removePrefix("NFL")
+        return needle.isNotEmpty() && hay.contains(needle)
+    }
+
+    /** YouTube TV search via remote: back to nav, up to the top bar, right
+     *  to Search, type the channel name, pick the first result. */
+    private suspend fun searchNavigate(label: String) {
+        val room = rooms[0]
+        val apple = room.devices.first { it.kind == TVKind.APPLE_TV }
+        press(Key.BACK, apple, room)
+        kotlinx.coroutines.delay(1200)
+        repeat(3) { press(Key.UP, apple, room); kotlinx.coroutines.delay(350) }
+        repeat(6) { press(Key.RIGHT, apple, room); kotlinx.coroutines.delay(350) }
+        press(Key.OK, apple, room)
+        kotlinx.coroutines.delay(1800)
+        sendText(label)
+        kotlinx.coroutines.delay(2500)
+        press(Key.DOWN, apple, room)
+        kotlinx.coroutines.delay(600)
+        press(Key.OK, apple, room)
     }
 
     private val appleTv = "media_player.living_room_2_living_room_2"
@@ -619,7 +665,12 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
      */
     suspend fun tuneChannel(channel: String?, overrides: Map<String, String>): Boolean {
         val link = Channels.deepLink(channel, overrides)
-        openApp("YouTube TV", link)
+        val label = when (Channels.normalize(channel ?: "")) {
+            "NFL REDZONE" -> "NFL RedZone"
+            else -> channel?.trim().orEmpty()
+        }
+        if (label.isEmpty()) { openApp("YouTube TV", link); return link != null }
+        tuneWithFallback(label, link)
         return link != null
     }
 
