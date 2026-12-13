@@ -39,6 +39,9 @@ data class StreamingApp(
             StreamingApp("Paramount+", "Paramount+", "3201710014981", 0xFF0052CC, "com.cbsvideo.app"),
             StreamingApp("Apple TV", "TV", "3201807016597", 0xFF2C2C2E, "com.apple.tv"),
             StreamingApp("ESPN", "ESPN", null, 0xFFA30D12, "com.espn.ScoreCenter"),
+            StreamingApp("Gotham Sports", "Gotham Sports", null, 0xFF0B1F4A, "com.gothamsports.gotham"),
+            StreamingApp("FOX Sports", "FOX Sports", "3201911019625", 0xFF003DA5, "com.foxsports.android"),
+            StreamingApp("Spotify", "Spotify", "3201606009684", 0xFF1DB954, "com.spotify.client"),
             StreamingApp("Plex", "Plex", "3201512006963", 0xFF8A6100, "com.plexapp.plex"),
         )
 

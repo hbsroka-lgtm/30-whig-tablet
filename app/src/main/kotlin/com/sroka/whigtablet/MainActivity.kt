@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         startForegroundService(Intent(this, MotionService::class.java))
         val prefs = getSharedPreferences("whig", MODE_PRIVATE)
-        val ha = Ha(prefs)
+        val ha = Ha(prefs, applicationContext)
         setContent {
             // Lit while in use; once set down for a minute the screen may time out.
             val resting = Motion.resting.value

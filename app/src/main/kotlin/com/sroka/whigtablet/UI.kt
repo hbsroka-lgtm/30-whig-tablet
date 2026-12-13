@@ -226,7 +226,6 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     LaunchedEffect(Unit) {
         for (job in queue) {
             job()
-            delay(80)
         }
     }
     fun enqueue(job: suspend () -> Unit) { queue.trySend(job) }
@@ -318,7 +317,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     fun press(key: Key) {
         val nav = key == Key.UP || key == Key.DOWN || key == Key.LEFT || key == Key.RIGHT
         if (nav) {
-            if (pendingNav >= 2) return
+            if (pendingNav >= 4) return
             pendingNav++
             buzz()
             enqueue { try { ha.press(key, tv, room) } finally { pendingNav-- } }
@@ -433,8 +432,8 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                         Text(
                             if (w != null) {
                                 val temp = w.second?.let { "$it° · " } ?: ""
-                                "$temp${w.first.replaceFirstChar { it.uppercase() }} · Living Room"
-                            } else "Living Room · 30 Whig",
+                                "$temp${w.first.replaceFirstChar { it.uppercase() }} · Living Room · ${ha.pathLabel}"
+                            } else "Living Room · 30 Whig · ${ha.pathLabel}",
                             fontSize = 15.sp, color = Color.White.copy(alpha = 0.65f),
                         )
                     }
@@ -574,10 +573,10 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             }
             val right: @Composable (Modifier) -> Unit = { m ->
                 BoxWithConstraints(m) {
-                    val gap = 12.dp
+                    val gap = 10.dp
                     var cols = 4
                     var best = 0.dp
-                    for (c in listOf(3, 4, 6)) {
+                    for (c in listOf(3, 4, 5, 6)) {
                         val rows = (tiles.size + c - 1) / c
                         val fit = minOf((maxWidth - gap * (c - 1)) / c, (maxHeight - gap * (rows + 2)) / (rows + 2.0f))
                         if (fit > best) { best = fit; cols = c }
