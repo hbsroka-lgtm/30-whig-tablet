@@ -208,6 +208,22 @@ class Ha(private val prefs: SharedPreferences) {
         call("media_player", "select_source", mapOf("entity_id" to "media_player.living_room", "source" to "TV"))
     }
 
+    private val appleTv = "media_player.living_room_2_living_room_2"
+
+    suspend fun installedApps(): List<String> =
+        state(appleTv)?.attrs?.optJSONArray("source_list")?.strings() ?: emptyList()
+
+    /** Opens an app on the Apple TV, waking everything first if it is off. */
+    suspend fun openApp(name: String, url: String?) {
+        val st = state(appleTv)
+        if (st == null || st.value in setOf("off", "standby", "unavailable", "unknown")) watchTv()
+        call("media_player", "select_source", mapOf("entity_id" to appleTv, "source" to name))
+        if (url != null) {
+            kotlinx.coroutines.delay(4000)
+            call("media_player", "play_media", mapOf("entity_id" to appleTv, "media_content_type" to "url", "media_content_id" to url))
+        }
+    }
+
     suspend fun selectSource(entity: String, source: String) =
         call("media_player", "select_source", mapOf("entity_id" to entity, "source" to source))
 

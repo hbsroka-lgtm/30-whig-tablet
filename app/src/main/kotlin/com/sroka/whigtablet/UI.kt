@@ -1,6 +1,9 @@
 package com.sroka.whigtablet
 
 import android.app.Activity
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Input
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -211,6 +215,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     var menuOpen by remember { mutableStateOf(false) }
     var inputOpen by remember { mutableStateOf(false) }
     var lightsOpen by remember { mutableStateOf(false) }
+    var assistOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
@@ -245,6 +250,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     }
 
     if (lightsOpen) LightsDialog(ha) { lightsOpen = false }
+    if (assistOpen) AssistantDialog(ha, prefs) { assistOpen = false }
 
     val apps = StreamingApp.available(tv.kind)
     val shownApp = StreamingApp.all.firstOrNull {
@@ -282,6 +288,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                         .padding(horizontal = 22.dp, vertical = 13.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text("Watch TV", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                GlassButton(Icons.Filled.Mic, "Ask", 48.dp, tint = Color(0xFF7DFFB0)) { assistOpen = true }
                 GlassButton(Icons.Filled.Lightbulb, "Lights", 48.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
                 Box {
                     GlassButton(Icons.Filled.Input, "Input", 48.dp) { inputOpen = true }
@@ -668,5 +675,93 @@ private fun LightsDialog(ha: Ha, onClose: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Done", color = Color.White) } },
+    )
+}
+
+
+@Composable
+private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var key by remember { mutableStateOf(prefs.getString("claude_key", null)) }
+    var keyInput by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun go(request: String) {
+        val k = key ?: return
+        if (request.isBlank() || busy) return
+        busy = true
+        status = "Thinking…"
+        scope.launch {
+            val apps = ha.installedApps()
+            val games = Assistant.sports()
+            val d = Assistant.decide(k, request, apps, games)
+            if (d.app != null) {
+                status = d.say
+                ha.openApp(d.app, d.url)
+            } else {
+                status = d.say
+            }
+            busy = false
+        }
+    }
+
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (heard != null) { text = heard; go(heard) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = Color(0xFF223A73),
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = { Text("What do you want to watch?", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (key == null) {
+                    Text("Paste your Anthropic API key once. It stays on this tablet.", fontSize = 15.sp)
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        label = { Text("API key") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(onClick = {
+                        val k = keyInput.trim()
+                        if (k.isNotEmpty()) { prefs.edit().putString("claude_key", k).apply(); key = k; keyInput = "" }
+                    }) { Text("Save key") }
+                } else {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        label = { Text("e.g. a rom-com, or the Giants game") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(onClick = {
+                            try {
+                                voice.launch(
+                                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        .putExtra(RecognizerIntent.EXTRA_PROMPT, "What do you want to watch?"),
+                                )
+                            } catch (e: Exception) {
+                                status = "Voice isn't available on this tablet. Type it instead"
+                            }
+                        }) { Text("🎤 Speak") }
+                        Button(onClick = { go(text) }, enabled = !busy) { Text("Go") }
+                    }
+                    TextButton(onClick = { prefs.edit().remove("claude_key").apply(); key = null }) {
+                        Text("Change key", color = Color.White.copy(alpha = 0.7f))
+                    }
+                }
+                status?.let { Text(it, fontSize = 16.sp, color = Color(0xFF9DFFC4)) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close", color = Color.White) } },
     )
 }
