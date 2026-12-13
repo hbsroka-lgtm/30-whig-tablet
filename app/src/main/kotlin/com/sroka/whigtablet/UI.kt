@@ -53,6 +53,8 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
@@ -168,11 +170,13 @@ private fun SignIn(ha: Ha) {
                 color = Color.White.copy(alpha = 0.7f),
             )
             OutlinedTextField(
+                        colors = fieldColors(),
                 url, { url = it }, label = { Text("Home Assistant address") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
             OutlinedTextField(
+                        colors = fieldColors(),
                 token, { token = it }, label = { Text("Long-lived access token") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 visualTransformation = PasswordVisualTransformation(),
@@ -700,8 +704,8 @@ private fun LightsDialog(ha: Ha, onClose: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { livingLights.forEach { turn(it.second, true) } }) { Text("All on") }
-                    Button(onClick = { livingLights.forEach { turn(it.second, false) } }) { Text("All off") }
+                    Button(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = { livingLights.forEach { turn(it.second, true) } }) { Text("All on") }
+                    Button(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = { livingLights.forEach { turn(it.second, false) } }) { Text("All off") }
                 }
                 livingLights.forEach { (name, id) ->
                     val isOn = on[id] == true
@@ -727,7 +731,7 @@ private fun LightsDialog(ha: Ha, onClose: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Done", color = Color.White) } },
+        confirmButton = { TextButton(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = onClose) { Text("Done", color = Color.White) } },
     )
 }
 
@@ -784,6 +788,7 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, o
                 if (key == null) {
                     Text("Paste your Anthropic API key once. It stays on this tablet.", fontSize = 15.sp)
                     OutlinedTextField(
+                        colors = fieldColors(),
                         value = keyInput,
                         onValueChange = { keyInput = it },
                         label = { Text("API key") },
@@ -791,23 +796,24 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, o
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(onClick = {
+                    Button(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = {
                         val k = keyInput.trim()
                         if (k.isNotEmpty()) { prefs.edit().putString("claude_key", k).apply(); key = k; keyInput = "" }
                     }) { Text("Save key") }
                 } else {
                     OutlinedTextField(
+                        colors = fieldColors(),
                         value = text,
                         onValueChange = { text = it },
                         label = { Text("e.g. a rom-com, or the Giants game") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(onClick = { text = "NFL RedZone"; go("NFL RedZone") }, enabled = !busy) { Text("🏈 RedZone") }
-                        Button(onClick = { text = "the Giants game"; go("the Giants game") }, enabled = !busy) { Text("Giants game") }
+                        Button(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = { text = "NFL RedZone"; go("NFL RedZone") }, enabled = !busy) { Text("🏈 RedZone") }
+                        Button(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = { text = "the Giants game"; go("the Giants game") }, enabled = !busy) { Text("Giants game") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(onClick = {
+                        Button(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = {
                             try {
                                 voice.launch(
                                     Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -818,19 +824,20 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, o
                                 status = "Voice isn't available on this tablet. Type it instead"
                             }
                         }) { Text("🎤 Speak") }
-                        Button(onClick = { go(text) }, enabled = !busy) { Text("Go") }
+                        Button(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = { go(text) }, enabled = !busy) { Text("Go") }
                     }
                     Row {
-                        TextButton(onClick = { editChannels = !editChannels }) {
+                        TextButton(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = { editChannels = !editChannels }) {
                             Text("Channel links", color = Color.White.copy(alpha = 0.7f))
                         }
-                        TextButton(onClick = { prefs.edit().remove("claude_key").apply(); key = null }) {
+                        TextButton(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = { prefs.edit().remove("claude_key").apply(); key = null }) {
                             Text("Change key", color = Color.White.copy(alpha = 0.7f))
                         }
                     }
                     if (editChannels) {
                         Text("One per line: NAME = link copied from the YouTube TV app (Share → Copy link)", fontSize = 13.sp)
                         OutlinedTextField(
+                        colors = fieldColors(),
                             value = channelText,
                             onValueChange = { channelText = it; prefs.edit().putString("yt_channels", it).apply() },
                             modifier = Modifier.fillMaxWidth().height(150.dp),
@@ -840,7 +847,7 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, o
                 status?.let { Text(it, fontSize = 16.sp, color = Color(0xFF9DFFC4)) }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close", color = Color.White) } },
+        confirmButton = { TextButton(colors = ButtonDefaults.buttonColors(containerColor = deepBlue, contentColor = Color.White), onClick = onClose) { Text("Close", color = Color.White) } },
     )
 }
 
@@ -855,3 +862,15 @@ private fun QuickChip(label: String, modifier: Modifier, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) { Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
 }
+
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    focusedBorderColor = Color.White,
+    unfocusedBorderColor = Color.White.copy(alpha = 0.6f),
+    focusedLabelColor = Color.White,
+    unfocusedLabelColor = Color.White.copy(alpha = 0.8f),
+    cursorColor = Color.White,
+)
