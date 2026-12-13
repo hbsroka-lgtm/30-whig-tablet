@@ -247,6 +247,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     var lightsOpen by remember { mutableStateOf(false) }
     var assistOpen by remember { mutableStateOf(false) }
     var assistPreset by remember { mutableStateOf<String?>(null) }
+    var assistSpeak by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
@@ -298,7 +299,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             }
         }
     }
-    if (assistOpen) AssistantDialog(ha, prefs, assistPreset) { assistOpen = false; assistPreset = null }
+    if (assistOpen) AssistantDialog(ha, prefs, assistPreset, assistSpeak) { assistOpen = false; assistPreset = null; assistSpeak = false }
 
     val apps = StreamingApp.available(tv.kind)
     val tiles: List<StreamingApp?> = apps.filter { it.name != "Plex" } + (if (tv.kind == TVKind.APPLE_TV) listOf(null) else emptyList())
@@ -338,7 +339,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text("Watch TV", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-                GlassButton(Icons.Filled.Mic, "Ask", 50.dp, tint = Color(0xFF7DFFB0)) { assistOpen = true }
+                GlassButton(Icons.Filled.Mic, "Ask", 50.dp, tint = Color(0xFF7DFFB0)) { announce("Listening…"); assistSpeak = true; assistOpen = true }
                 GlassButton(Icons.Filled.Lightbulb, "Lights", 50.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
                 Box {
                     GlassButton(Icons.Filled.Input, "Input", 50.dp) { inputOpen = true }
@@ -739,7 +740,7 @@ private fun LightsDialog(ha: Ha, onClose: () -> Unit) {
 
 
 @Composable
-private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, onClose: () -> Unit) {
+private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, autoSpeak: Boolean, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf(prefs.getString("claude_key", null)) }
     var keyInput by remember { mutableStateOf("") }
@@ -778,6 +779,20 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, o
         val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (heard != null) { text = heard; go(heard) }
         else status = "Didn't hear anything. If voice doesn't work on this tablet, tap the text box and use the microphone key on the keyboard"
+    }
+
+    LaunchedEffect(Unit) {
+        if (autoSpeak && key != null) {
+            try {
+                voice.launch(
+                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(RecognizerIntent.EXTRA_PROMPT, "What do you want to watch?"),
+                )
+            } catch (e: Exception) {
+                status = "Voice isn't available on this tablet. Tap the box and use the keyboard's microphone"
+            }
+        }
     }
 
     AlertDialog(
