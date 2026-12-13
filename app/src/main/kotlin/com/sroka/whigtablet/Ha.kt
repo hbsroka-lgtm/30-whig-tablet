@@ -174,14 +174,18 @@ class Ha(private val prefs: SharedPreferences) {
         val current = state(tv.player) ?: return
         val off = current.value in listOf("off", "standby", "unavailable")
         if (!off) return call("media_player", "turn_off", mapOf("entity_id" to tv.player))
+        wake(tv, current)
+    }
+
+    /** Turns a device on: Home Assistant's own turn_on when it exists, otherwise Wake-on-LAN. */
+    private suspend fun wake(tv: TVDevice, current: EState?) {
         // Bit 128 means Home Assistant knows how to turn this player on.
-        val features = current.attrs.optInt("supported_features", 0)
+        val features = current?.attrs?.optInt("supported_features", 0) ?: 0
         when {
-            current.value != "unavailable" && features and 128 != 0 ->
+            current != null && current.value != "unavailable" && features and 128 != 0 ->
                 call("media_player", "turn_on", mapOf("entity_id" to tv.player))
             tv.macs.isNotEmpty() -> {
                 tv.macs.forEach { call("wake_on_lan", "send_magic_packet", mapOf("mac" to it)) }
-                if (message == null) message = "Waking ${tv.label}…"
             }
             else -> message = "Power on isn't set up in Home Assistant for ${tv.label} yet."
         }
@@ -200,11 +204,28 @@ class Ha(private val prefs: SharedPreferences) {
 
     /** One tap: wake the TV and Apple TV, then point the TV at HDMI and the soundbar at TV audio. */
     suspend fun watchTv() {
-        call("media_player", "turn_on", mapOf("entity_id" to "media_player.living_room_frame_tv"))
-        call("remote", "turn_on", mapOf("entity_id" to "remote.living_room_2_living_room_2"))
-        kotlinx.coroutines.delay(6000)
-        call("media_player", "select_source", mapOf("entity_id" to "media_player.living_room_frame_tv", "source" to "HDMI"))
+        val devices = rooms[0].devices
+        val apple = devices.first { it.kind == TVKind.APPLE_TV }
+        val frame = devices.first { it.kind == TVKind.SAMSUNG }
+        var frameWasOff = false
+        for (d in listOf(apple, frame)) {
+            val s = state(d.player)
+            if (s == null || s.value in setOf("off", "standby", "unavailable", "unknown")) {
+                if (d === frame) frameWasOff = true
+                wake(d, s)
+            }
+        }
+        if (frameWasOff) kotlinx.coroutines.delay(9000)
+        repeat(2) {
+            call("media_player", "select_source", mapOf("entity_id" to frame.player, "source" to "HDMI"))
+            kotlinx.coroutines.delay(3000)
+        }
         call("media_player", "select_source", mapOf("entity_id" to "media_player.living_room", "source" to "TV"))
+    }
+
+    /** Opens YouTube TV, tuned to RedZone when a channel link has been saved. */
+    suspend fun watchRedZone(channelId: String?) {
+        openApp("YouTube TV", channelId?.let { "youtubetv://watch/$it" })
     }
 
     private val appleTv = "media_player.living_room_2_living_room_2"

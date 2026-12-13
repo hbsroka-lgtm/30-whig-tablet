@@ -301,6 +301,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     if (assistOpen) AssistantDialog(ha, prefs, assistPreset) { assistOpen = false; assistPreset = null }
 
     val apps = StreamingApp.available(tv.kind)
+    val tiles: List<StreamingApp?> = apps.filter { it.name != "Plex" } + (if (tv.kind == TVKind.APPLE_TV) listOf(null) else emptyList())
     val shownApp = StreamingApp.all.firstOrNull { it.appleSource == appName || it.name == appName }
         ?: StreamingApp.all.firstOrNull {
             it.appleSource == subtitle || it.appleSource == title || it.name == subtitle || it.name == title
@@ -328,28 +329,28 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 deviceId = room.devices[i].player
                 prefs.edit().putString("device_living", room.devices[i].player).apply()
             }
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(26.dp))
                         .background(Brush.linearGradient(listOf(Color(0xFF3DDC84), Color(0xFF12A05A))))
                         .clickable { announce("Starting TV…"); enqueue { ha.watchTv() } }
-                        .padding(horizontal = 22.dp, vertical = 13.dp),
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("Watch TV", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-                GlassButton(Icons.Filled.Mic, "Ask", 58.dp, tint = Color(0xFF7DFFB0)) { assistOpen = true }
-                GlassButton(Icons.Filled.Lightbulb, "Lights", 58.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
+                ) { Text("Watch TV", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                GlassButton(Icons.Filled.Mic, "Ask", 50.dp, tint = Color(0xFF7DFFB0)) { assistOpen = true }
+                GlassButton(Icons.Filled.Lightbulb, "Lights", 50.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
                 Box {
-                    GlassButton(Icons.Filled.Input, "Input", 58.dp) { inputOpen = true }
+                    GlassButton(Icons.Filled.Input, "Input", 50.dp) { inputOpen = true }
                     DropdownMenu(expanded = inputOpen, onDismissRequest = { inputOpen = false }) {
                         DropdownMenuItem(text = { Text("TV: HDMI (Apple TV)") }, onClick = { inputOpen = false; enqueue { ha.selectSource("media_player.living_room_frame_tv", "HDMI") } })
                         DropdownMenuItem(text = { Text("TV: built-in apps") }, onClick = { inputOpen = false; enqueue { ha.selectSource("media_player.living_room_frame_tv", "TV") } })
                         DropdownMenuItem(text = { Text("Soundbar: TV audio") }, onClick = { inputOpen = false; enqueue { ha.selectSource("media_player.living_room", "TV") } })
                     }
                 }
-                GlassButton(Icons.Filled.PowerSettingsNew, "Power", 58.dp, tint = Color(0xFFFF8A8A)) { buzz(); enqueue { ha.power(tv) } }
+                GlassButton(Icons.Filled.PowerSettingsNew, "Power", 50.dp, tint = Color(0xFFFF8A8A)) { buzz(); enqueue { ha.power(tv) } }
                 Box {
-                    GlassButton(Icons.Filled.MoreVert, "More", 58.dp) { menuOpen = true }
+                    GlassButton(Icons.Filled.MoreVert, "More", 50.dp) { menuOpen = true }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(text = { Text("Turn off all TVs") }, onClick = { menuOpen = false; enqueue { ha.allOff() } })
                         DropdownMenuItem(
@@ -398,11 +399,6 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             val left: @Composable (Modifier) -> Unit = { m ->
                 Column(m, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     NowPlaying(title, subtitle, shownApp, playing)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        QuickChip("🏈  RedZone", Modifier.weight(1f)) { announce("Finding RedZone…"); assistPreset = "NFL RedZone"; assistOpen = true }
-                        QuickChip("Giants game", Modifier.weight(1f)) { announce("Finding the Giants game…"); assistPreset = "the Giants game"; assistOpen = true }
-                        QuickChip("💡  Lights", Modifier.weight(1f)) { buzz(); lightsOpen = true }
-                    }
                     TouchPad(Modifier.weight(1f).fillMaxWidth()) { press(it) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         GlassButton(Icons.Filled.VolumeOff, "Mute", 72.dp) { press(Key.MUTE) }
@@ -437,7 +433,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                     var cols = 4
                     var best = 0.dp
                     for (c in listOf(3, 4, 6)) {
-                        val rows = (apps.size + c - 1) / c
+                        val rows = (tiles.size + c - 1) / c
                         val fit = minOf((maxWidth - gap * (c - 1)) / c, (maxHeight - gap * (rows + 2)) / (rows + 2.0f))
                         if (fit > best) { best = fit; cols = c }
                     }
@@ -458,10 +454,18 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                             GlassButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play or pause", s * 1.15f, primary = true) { press(Key.PLAY_PAUSE) }
                             GlassButton(Icons.Filled.FastForward, "Forward", s) { press(Key.FORWARD) }
                         }
-                        apps.chunked(cols).forEach { rowApps ->
+                        tiles.chunked(cols).forEach { rowApps ->
                             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                                 rowApps.forEach { app ->
-                                    AppTile(app, g) { announce("Opening ${app.name}…"); enqueue { ha.launch(app, tv) } }
+                                    if (app != null) {
+                                        AppTile(app, g) { announce("Opening ${app.name}…"); enqueue { ha.launch(app, tv) } }
+                                    } else {
+                                        RedZoneTile(g) {
+                                            announce("Tuning RedZone…")
+                                            val id = Assistant.parseChannels(prefs.getString("yt_channels", "") ?: "")["NFL REDZONE"]
+                                            enqueue { ha.watchRedZone(id) }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -873,3 +877,24 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedLabelColor = Color.White.copy(alpha = 0.8f),
     cursorColor = Color.White,
 )
+
+
+@Composable
+private fun RedZoneTile(size: Dp, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(size * 0.225f)
+    Box(
+        Modifier
+            .size(size)
+            .shadow(10.dp, shape)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xFFE03048), Color(0xFF7A0F1F))))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("🏈", fontSize = (size.value * 0.34f).sp)
+            Text("WATCH", fontSize = (size.value * 0.12f).sp, fontWeight = FontWeight.Bold)
+            Text("REDZONE", fontSize = (size.value * 0.14f).sp, fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
