@@ -4,41 +4,52 @@ package com.sroka.whigtablet
  * Built-in YouTube TV channel map: channel name to the id in a
  * youtubetv://watch/<id> deep link.
  *
- * National cable channels have one id everywhere. Local broadcast channels
- * (FOX, CBS, NBC) and regional sports networks (YES, SNY, MSG, News 12)
- * have a different id in every market, and NFL RedZone ids are not public,
- * so those are not baked in. Paste a link for them once in the assistant
- * dialog under Channel links and it is remembered as an override.
- *
- * Ids verified Dec 2026 from public ADBTuner channel lists shared on the
- * Channels DVR community forum and the Home Assistant community forum.
- * YouTube can rotate an id; a pasted override always wins over this map.
+ * Most ids were verified Dec 13, 2026 by playing each channel on Heath's
+ * own YouTube TV account. Local broadcast channels (CBS 2, NBC 4, FOX 5,
+ * ABC 7, PIX 11, THIRTEEN, My9) and NFL RedZone are not baked in yet.
+ * Paste a link for them once in the assistant dialog under Channel links
+ * and it is remembered as an override. YES, SNY and MSG are not in his
+ * lineup. YouTube can rotate an id; a pasted override always wins.
  */
 object Channels {
     val builtIn: Map<String, String> = mapOf(
+        // Verified Dec 13, 2026 from Heath's own YouTube TV account.
+        "TBS" to "fafeZApji0Y",
+        "TNT" to "kAmuQECdZWY",
+        "ESPN" to "Ss3IZh2dQ2Y",
+        "ESPN2" to "-4oogRppJZU",
+        "ESPNU" to "p0TOraK6Img",
+        "ESPNEWS" to "hbYvuCKXj0Y",
+        "SEC NETWORK" to "iuDz6UdSjMo",
+        "FS1" to "My8M2t67Dqw",
+        "FS2" to "529aYXvUF_M",
+        "NBC SPORTS NETWORK" to "oHFh9vgZlXY",
+        "NBA TV" to "_KC2A5kGvLU",
+        "NFL NETWORK" to "kxXL6iseurc",
+        "BTN" to "RtbXAh7Ll8E",
+        "CBS SPORTS NETWORK" to "fGRTFzKDNAc",
+        "GOLF CHANNEL" to "H4XVDtG277M",
+        "TENNIS CHANNEL" to "m3Ak6muLQmQ",
+        "BEIN SPORTS" to "qww2rvQojCE",
+        "CNN" to "AW9-z6zluec",
+        "FOX NEWS" to "d0I6zx9zBg4",
+        "MS NOW" to "VlWoYVR-sj0",
+        "MSNBC" to "VlWoYVR-sj0",
+        "FX" to "lIMxx5Tp6mc",
+        "USA" to "Ki3e0YUTNyM",
+        "BRAVO" to "pzPmMCZ5dHA",
+        "TLC" to "VKILIRITCkw",
+        "HGTV" to "LFH_EQBC3yY",
+        "ID" to "X20fuHIwGTA",
+        "HBO EAST" to "e0E52hqqSrU",
+        "COMET TV" to "O9yDcudeY_g",
+        // From public lists, not yet verified on his account.
         "ABC" to "vQPizFnl33s",
-        "ESPN" to "ferg3lVdMOg",
-        "ESPN2" to "qHoTWZ9M9gw",
-        "ESPNEWS" to "ReMgHDtmz_w",
-        "ESPNU" to "6x-T96Q-5eY",
-        "FS1" to "_2ONrjDR7S8",
-        "FS2" to "Cf2Bf4xPJlc",
-        "NFL NETWORK" to "mZX1lF9YFSU",
-        "NBA TV" to "ykTstVbuNpg",
-        "SEC NETWORK" to "LU-XElpC4Zo",
-        "GOLF CHANNEL" to "ll39j_Jw-yM",
-        "TBS" to "vv_r1X6N3sc",
-        "TNT" to "lVQYDh9weHg",
         "TRUTV" to "x2IdxPvLNC0",
-        "USA" to "ZgiS2N0QkbU",
-        "CNN" to "TJSwwtXbvLw",
         "CNBC" to "cw87fKrpKUc",
-        "MSNBC" to "q6bWEVqhP8o",
-        "FOX NEWS" to "SBwjcDPe99c",
         "FOX BUSINESS" to "dfo8tRrx8Yc",
         "NEWSNATION" to "rSrSw8F49RM",
         "THE WEATHER CHANNEL" to "3vNRVCyUanU",
-        "FX" to "rQHdCIn6MnA",
         "FXX" to "hvecVlnuToc",
         "PARAMOUNT NETWORK" to "szy2hZPK3b8",
         "FOOD NETWORK" to "yfmTgboH4Cw",
@@ -58,8 +69,13 @@ object Channels {
         "WEATHER CHANNEL" to "THE WEATHER CHANNEL",
         "FOX NEWS CHANNEL" to "FOX NEWS",
         "PARAMOUNT" to "PARAMOUNT NETWORK",
-        "YES" to "YES NETWORK",
-        "MSG NETWORK" to "MSG",
+        "BIG TEN NETWORK" to "BTN",
+        "CBS SPORTS" to "CBS SPORTS NETWORK",
+        "NBC SPORTS" to "NBC SPORTS NETWORK",
+        "BEIN" to "BEIN SPORTS",
+        "HBO" to "HBO EAST",
+        "COMET" to "COMET TV",
+        "INVESTIGATION DISCOVERY" to "ID",
     )
 
     fun normalize(name: String): String {
