@@ -342,13 +342,13 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             }
             if (wide) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                    left(Modifier.weight(1.1f).fillMaxHeight())
                     right(Modifier.weight(1f).fillMaxHeight())
+                    left(Modifier.weight(1.1f).fillMaxHeight())
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                    left(Modifier.weight(1f).fillMaxWidth())
                     right(Modifier.weight(1.3f).fillMaxWidth())
+                    left(Modifier.weight(1f).fillMaxWidth())
                 }
             }
         }
@@ -521,10 +521,22 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
         Canvas(Modifier.fillMaxSize()) {
             val dot = Color.White.copy(alpha = 0.22f)
             val inset = 34.dp.toPx()
-            listOf(
-                Offset(inset, inset), Offset(size.width - inset, inset),
-                Offset(inset, size.height - inset), Offset(size.width - inset, size.height - inset),
-            ).forEach { drawCircle(dot, 4.dp.toPx(), it) }
+            val c = Offset(size.width / 2, size.height / 2)
+            val ring = minOf(size.width, size.height) * 0.2f
+            drawCircle(Color.White.copy(alpha = 0.06f), ring * 1.9f, c)
+            drawCircle(Color.White.copy(alpha = 0.10f), ring * 1.9f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+            drawCircle(Brush.radialGradient(listOf(blue.copy(alpha = 0.35f), Color.Transparent), center = c, radius = ring * 2.6f), ring * 2.6f, c)
+            drawCircle(Color.White.copy(alpha = 0.16f), ring, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            val chev = Color.White.copy(alpha = 0.45f)
+            val w = 3.dp.toPx()
+            val r = 11.dp.toPx()
+            fun line(a: Offset, b: Offset) = drawLine(chev, a, b, w, androidx.compose.ui.graphics.StrokeCap.Round)
+            val ex = size.width - inset - 8.dp.toPx(); val sx = inset + 8.dp.toPx()
+            val ty = inset + 8.dp.toPx(); val by = size.height - inset - 8.dp.toPx()
+            line(Offset(c.x - r, ty + r), Offset(c.x, ty)); line(Offset(c.x, ty), Offset(c.x + r, ty + r))
+            line(Offset(c.x - r, by - r), Offset(c.x, by)); line(Offset(c.x, by), Offset(c.x + r, by - r))
+            line(Offset(sx + r, c.y - r), Offset(sx, c.y)); line(Offset(sx, c.y), Offset(sx + r, c.y + r))
+            line(Offset(ex - r, c.y - r), Offset(ex, c.y)); line(Offset(ex, c.y), Offset(ex - r, c.y + r))
             finger?.let {
                 drawCircle(
                     Brush.radialGradient(listOf(blue.copy(alpha = 0.55f), Color.Transparent), center = it, radius = 120.dp.toPx()),
@@ -532,6 +544,6 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
                 )
             }
         }
-        Text("Swipe to move  ·  tap to select", color = Color.White.copy(alpha = 0.28f), fontSize = 18.sp, textAlign = TextAlign.Center)
+        Text("OK", color = Color.White.copy(alpha = 0.55f), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }
 }
