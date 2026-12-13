@@ -142,25 +142,25 @@ private fun Modifier.glassPanel(radius: Dp): Modifier {
     val shape = RoundedCornerShape(radius)
     return this
         .clip(shape)
-        .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.10f))))
+        .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.06f))))
         .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
 }
 
 @Composable
 fun App(ha: Ha, prefs: SharedPreferences) {
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF1B3366), contentColor = Color.White) {
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF070D1D), contentColor = Color.White) {
         Box(
             Modifier.fillMaxSize()
-                .background(Brush.linearGradient(listOf(Color(0xFF214A9C), Color(0xFF14295C), Color(0xFF3E2E85))))
+                .background(Brush.linearGradient(listOf(Color(0xFF0B1730), Color(0xFF070D1D), Color(0xFF120E2A))))
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF7DB8FF).copy(alpha = 0.28f), Color.Transparent),
+                        listOf(Color(0xFF7DB8FF).copy(alpha = 0.10f), Color.Transparent),
                         center = Offset(300f, 100f), radius = 1300f,
                     ),
                 )
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFFB07CFF).copy(alpha = 0.40f), Color.Transparent),
+                        listOf(Color(0xFFB07CFF).copy(alpha = 0.12f), Color.Transparent),
                         center = Offset(2200f, 1300f), radius = 1400f,
                     ),
                 ),
@@ -611,8 +611,8 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 }
             }
             run {
-                val healthy = ha.online && ha.wsUp &&
-                    room.devices.all { val v = deviceStates[it.player]; v != null && v !in inactive }
+                val anyAnswering = room.devices.any { val v = deviceStates[it.player]; v != null && v !in inactive }
+                val healthy = ha.online && ha.wsUp && anyAnswering
                 Box(
                     Modifier
                         .padding(end = 14.dp)
@@ -900,7 +900,9 @@ private fun NowPlaying(
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle ?: if (title != null) (if (playing) "Playing" else "Paused") else "Pick something below",
                 fontSize = 19.sp, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (durationSec > 0 && title != null) {
+            if (title != null && durationSec > 4 * 3600) {
+                Text("Live", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFF6B6B))
+            } else if (durationSec > 0 && title != null) {
                 val fraction = (scrub ?: (livePosition / durationSec).toFloat()).coerceIn(0f, 1f)
                 Slider(
                     value = fraction,
@@ -1016,7 +1018,7 @@ private fun AppTile(app: StreamingApp, size: Dp, onLongClick: (() -> Unit)? = nu
         verticalArrangement = Arrangement.Center,
     ) {
         Box(Modifier.shadow(10.dp, RoundedCornerShape(size * 0.18f))) {
-            AppIcon(app, size * 0.8f)
+            AppIcon(app, size * 0.66f)
         }
         Text(
             app.name,
@@ -1025,7 +1027,7 @@ private fun AppTile(app: StreamingApp, size: Dp, onLongClick: (() -> Unit)? = nu
             color = Color.White.copy(alpha = 0.9f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 5.dp),
+            modifier = Modifier.padding(top = 4.dp),
         )
     }
 }
@@ -1098,7 +1100,7 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
             drawCircle(Color.White.copy(alpha = 0.08f), radius = 40.dp.toPx(), center = center)
             finger?.let {
                 drawCircle(
-                    Brush.radialGradient(listOf(blue.copy(alpha = 0.55f), Color.Transparent), center = it, radius = 120.dp.toPx()),
+                    Brush.radialGradient(listOf(blue.copy(alpha = 0.28f), Color.Transparent), center = it, radius = 120.dp.toPx()),
                     radius = 120.dp.toPx(), center = it,
                 )
             }
@@ -1494,7 +1496,7 @@ private fun AmbientScreen(
                 Modifier.fillMaxSize().blur(60.dp)
             } else Modifier.fillMaxSize()
             Image(artwork, null, artModifier, contentScale = ContentScale.Crop, alpha = 0.55f)
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.68f)))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
@@ -1630,7 +1632,7 @@ private fun ContinueTile(size: Dp, onClick: () -> Unit) {
         Box(
             Modifier
                 .shadow(10.dp, RoundedCornerShape(size * 0.18f))
-                .size(size * 0.8f)
+                .size(size * 0.58f)
                 .clip(RoundedCornerShape(size * 0.18f))
                 .background(Brush.linearGradient(listOf(blue, deepBlue))),
             contentAlignment = Alignment.Center,
@@ -1645,7 +1647,7 @@ private fun ContinueTile(size: Dp, onClick: () -> Unit) {
             maxLines = 2,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 5.dp),
+            modifier = Modifier.padding(top = 4.dp),
         )
     }
 }
