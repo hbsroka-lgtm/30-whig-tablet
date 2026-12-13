@@ -1,21 +1,41 @@
 package com.sroka.whigtablet
 
+import android.content.Context
 import android.content.SharedPreferences
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
 
 class EState(val value: String, val attrs: JSONObject)
 
 /** Talks to Home Assistant's REST API with a long-lived access token. */
-class Ha(private val prefs: SharedPreferences) {
+class Ha(private val prefs: SharedPreferences, private val context: Context? = null) {
     var baseUrl by mutableStateOf(prefs.getString("url", "") ?: "")
         private set
     private var token = prefs.getString("token", "") ?: ""
@@ -27,6 +47,302 @@ class Ha(private val prefs: SharedPreferences) {
     var online by mutableStateOf(true)
         private set
 
+    /** True when commands are going straight over the home network, not the cloud relay. */
+    var local by mutableStateOf(isLocalAddress(baseUrl))
+        private set
+    val pathLabel: String get() = if (local) "Local" else "Cloud"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
+    @Volatile private var ws: WebSocket? = null
+    @Volatile private var wsReady = false
+    private val wsGen = AtomicInteger(0)
+    private val msgId = AtomicInteger(1)
+    @Volatile private var statesId = -1
+    private val stateCache = ConcurrentHashMap<String, EState>()
+    @Volatile private var started = false
+    private var reconnectJob: Job? = null
+    private var reconnectDelayMs = 3000L
+    private val offlineQueue = ArrayDeque<Triple<String, String, Map<String, Any?>>>()
+
+    init { start() }
+
+    private fun isLocalAddress(url: String): Boolean {
+        val host = try { URL(url).host.lowercase() } catch (e: Exception) { return false }
+        return host.endsWith(".local") || host == "localhost" ||
+            host.startsWith("192.168.") || host.startsWith("10.") ||
+            Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(host)
+    }
+
+    /** Finds the fastest path to Home Assistant and keeps it alive. Safe to call again. */
+    fun start() {
+        if (!signedIn || started) return
+        started = true
+        scope.launch {
+            discoverLocal()
+            connectWs()
+            // Keep looking for a local path in case the tablet was away from home.
+            while (signedIn) {
+                delay(5 * 60_000)
+                if (!local && discoverLocal()) connectWs()
+            }
+        }
+    }
+
+    private fun restartConnection() {
+        started = false
+        closeWs()
+        stateCache.clear()
+        start()
+    }
+
+    /**
+     * Tries to reach Home Assistant on the home network: the last local
+     * address that worked, homeassistant.local, then mDNS discovery.
+     * Returns true when the active address changed to a local one.
+     */
+    private suspend fun discoverLocal(): Boolean {
+        if (local) return false
+        val candidates = linkedSetOf<String>()
+        prefs.getString("local_url", null)?.let { candidates.add(it) }
+        candidates.add("http://homeassistant.local:8123")
+        mdnsAddress()?.let { candidates.add(it) }
+        for (candidate in candidates) {
+            if (candidate == baseUrl) continue
+            if (probe(candidate)) {
+                baseUrl = candidate
+                local = true
+                online = true
+                prefs.edit().putString("local_url", candidate).apply()
+                return true
+            }
+        }
+        return false
+    }
+
+    /** Quick authenticated ping of one candidate address. */
+    private suspend fun probe(candidate: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val conn = URL("$candidate/api/").openConnection() as HttpURLConnection
+            try {
+                conn.connectTimeout = 1500
+                conn.readTimeout = 2000
+                conn.setRequestProperty("Authorization", "Bearer $token")
+                conn.responseCode in 200..299
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Asks the home network where Home Assistant lives, via mDNS. */
+    private suspend fun mdnsAddress(): String? {
+        val ctx = context ?: return null
+        return withTimeoutOrNull(4000) {
+            suspendCancellableCoroutine { cont ->
+                var lock: WifiManager.MulticastLock? = null
+                try {
+                    val wifi = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                    lock = wifi?.createMulticastLock("whig-mdns")?.apply {
+                        setReferenceCounted(false)
+                        acquire()
+                    }
+                } catch (e: Exception) { /* discovery may still work */ }
+                val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager
+                if (nsd == null) {
+                    try { lock?.release() } catch (e: Exception) {}
+                    if (cont.isActive) cont.resume(null)
+                    return@suspendCancellableCoroutine
+                }
+                var done = false
+                fun finish(value: String?, listener: NsdManager.DiscoveryListener?) {
+                    if (done) return
+                    done = true
+                    try { if (listener != null) nsd.stopServiceDiscovery(listener) } catch (e: Exception) {}
+                    try { lock?.release() } catch (e: Exception) {}
+                    if (cont.isActive) cont.resume(value)
+                }
+                val listener = object : NsdManager.DiscoveryListener {
+                    override fun onDiscoveryStarted(serviceType: String) {}
+                    override fun onDiscoveryStopped(serviceType: String) {}
+                    override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) =
+                        finish(null, this)
+                    override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                    override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
+                    override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                        @Suppress("DEPRECATION")
+                        nsd.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {}
+                            override fun onServiceResolved(info: NsdServiceInfo) {
+                                @Suppress("DEPRECATION")
+                                val host = info.host?.hostAddress
+                                if (host != null) finish("http://$host:${info.port}", this@listener)
+                            }
+                        })
+                    }
+                }
+                cont.invokeOnCancellation { finish(null, listener) }
+                try {
+                    nsd.discoverServices("_home-assistant._tcp.", NsdManager.PROTOCOL_DNS_SD, listener)
+                } catch (e: Exception) {
+                    finish(null, null)
+                }
+            }
+        }
+    }
+
+    private fun closeWs() {
+        wsGen.incrementAndGet()
+        reconnectJob?.cancel()
+        wsReady = false
+        try { ws?.close(1000, null) } catch (e: Exception) {}
+        ws = null
+    }
+
+    /** Opens the persistent websocket: instant service calls and live state. */
+    private fun connectWs() {
+        if (!signedIn) return
+        val gen = wsGen.incrementAndGet()
+        wsReady = false
+        try { ws?.cancel() } catch (e: Exception) {}
+        val address = baseUrl.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") +
+            "/api/websocket"
+        val request = Request.Builder().url(address).build()
+        ws = http.newWebSocket(request, object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (gen != wsGen.get()) return
+                try {
+                    val json = JSONObject(text)
+                    when (json.optString("type")) {
+                        "auth_required" -> webSocket.send(
+                            JSONObject().put("type", "auth").put("access_token", token).toString()
+                        )
+                        "auth_ok" -> {
+                            wsReady = true
+                            online = true
+                            reconnectDelayMs = 3000L
+                            flushOfflineQueue()
+                            statesId = msgId.getAndIncrement()
+                            webSocket.send(
+                                JSONObject().put("id", statesId).put("type", "get_states").toString()
+                            )
+                            webSocket.send(
+                                JSONObject().put("id", msgId.getAndIncrement())
+                                    .put("type", "subscribe_events")
+                                    .put("event_type", "state_changed").toString()
+                            )
+                        }
+                        "auth_invalid" -> {
+                            wsReady = false
+                            message = "Sign in again: the token was rejected."
+                        }
+                        "event" -> {
+                            val data = json.optJSONObject("event")?.optJSONObject("data")
+                            val newState = data?.optJSONObject("new_state")
+                            val entity = data?.optString("entity_id")
+                            if (newState != null && !entity.isNullOrBlank()) {
+                                stateCache[entity] = EState(
+                                    newState.optString("state"),
+                                    newState.optJSONObject("attributes") ?: JSONObject(),
+                                )
+                            }
+                        }
+                        "result" -> {
+                            if (json.optInt("id") == statesId) {
+                                val states = json.optJSONArray("result")
+                                if (states != null) {
+                                    for (i in 0 until states.length()) {
+                                        val s = states.optJSONObject(i) ?: continue
+                                        stateCache[s.optString("entity_id")] = EState(
+                                            s.optString("state"),
+                                            s.optJSONObject("attributes") ?: JSONObject(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) { /* one bad frame should not kill the socket */ }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (gen != wsGen.get()) return
+                wsReady = false
+                scheduleReconnect(gen)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (gen != wsGen.get()) return
+                wsReady = false
+                scheduleReconnect(gen)
+            }
+        })
+    }
+
+    private fun scheduleReconnect(gen: Int) {
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            delay(reconnectDelayMs)
+            reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(30_000L)
+            if (!signedIn || gen != wsGen.get()) return@launch
+            // The local address may have moved; check before reconnecting.
+            if (local && !probe(baseUrl)) {
+                local = false
+                baseUrl = prefs.getString("url", baseUrl) ?: baseUrl
+                discoverLocal()
+            }
+            connectWs()
+        }
+    }
+
+    /** Sends one service call over the websocket. False when it is not up. */
+    private fun wsCall(domain: String, service: String, data: Map<String, Any?>): Boolean {
+        val socket = ws
+        if (!wsReady || socket == null) return false
+        val payload = JSONObject()
+            .put("id", msgId.getAndIncrement())
+            .put("type", "call_service")
+            .put("domain", domain)
+            .put("service", service)
+            .put("service_data", JSONObject(data))
+        return try {
+            socket.send(payload.toString())
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // Rapid volume taps are gathered into one level change, sent once.
+    private var pendingVolumeSteps = 0
+    private var volumeJob: Job? = null
+
+    private fun nudgeVolume(speaker: String, steps: Int) {
+        pendingVolumeSteps += steps
+        if (volumeJob?.isActive == true) return
+        volumeJob = scope.launch {
+            delay(150)
+            val total = pendingVolumeSteps
+            pendingVolumeSteps = 0
+            if (total == 0) return@launch
+            val attrs = stateCache[speaker]?.attrs
+            val level = if (attrs != null && attrs.has("volume_level") && !attrs.isNull("volume_level")) {
+                attrs.getDouble("volume_level")
+            } else null
+            if (level != null) {
+                val target = (level + total * 0.02).coerceIn(0.0, 1.0)
+                call("media_player", "volume_set",
+                    mapOf("entity_id" to speaker, "volume_level" to target), fast = true)
+            } else {
+                repeat(kotlin.math.abs(total)) {
+                    call("media_player", if (total > 0) "volume_up" else "volume_down",
+                        mapOf("entity_id" to speaker), fast = true)
+                }
+            }
+        }
+    }
+
     suspend fun signIn(url: String, newToken: String): String? {
         val clean = url.trim().trimEnd('/').let { if (it.startsWith("http")) it else "https://$it" }
         val saved = baseUrl to token
@@ -37,6 +353,8 @@ class Ha(private val prefs: SharedPreferences) {
             prefs.edit().putString("url", baseUrl).putString("token", token).apply()
             signedIn = true
             message = null
+            local = isLocalAddress(baseUrl)
+            restartConnection()
             null
         } catch (e: Exception) {
             baseUrl = saved.first
@@ -46,17 +364,20 @@ class Ha(private val prefs: SharedPreferences) {
     }
 
     fun signOut() {
+        closeWs()
+        started = false
+        stateCache.clear()
         prefs.edit().remove("token").apply()
         token = ""
         signedIn = false
     }
 
-    private suspend fun request(path: String, body: JSONObject? = null): String =
+    private suspend fun request(path: String, body: JSONObject? = null, fast: Boolean = false): String =
         withContext(Dispatchers.IO) {
             val conn = URL("$baseUrl/$path").openConnection() as HttpURLConnection
             try {
-                conn.connectTimeout = 8000
-                conn.readTimeout = 10000
+                conn.connectTimeout = if (fast) 2000 else 8000
+                conn.readTimeout = if (fast) 3000 else 10000
                 conn.setRequestProperty("Authorization", "Bearer $token")
                 if (body != null) {
                     conn.requestMethod = "POST"
@@ -93,20 +414,46 @@ class Ha(private val prefs: SharedPreferences) {
         }
     }
 
-    suspend fun call(domain: String, service: String, data: Map<String, Any?>) {
+    /**
+     * One service call. Over the websocket it is sent and forgotten, so the
+     * remote never waits on a round trip. REST is the fallback; key presses
+     * (fast) skip the retry so a dead connection cannot stack up lag.
+     */
+    suspend fun call(domain: String, service: String, data: Map<String, Any?>, fast: Boolean = false) {
+        if (wsCall(domain, service, data)) {
+            online = true
+            message = null
+            return
+        }
         try {
-            requestWithRetry("api/services/$domain/$service", JSONObject(data))
+            if (fast) {
+                request("api/services/$domain/$service", JSONObject(data), fast = true)
+                online = true
+            } else {
+                requestWithRetry("api/services/$domain/$service", JSONObject(data))
+            }
             message = null
         } catch (e: Exception) {
+            if (fast) {
+                online = false
+            } else {
+                synchronized(offlineQueue) {
+                    if (offlineQueue.size < 50) offlineQueue.addLast(Triple(domain, service, data))
+                }
+            }
             message = if (!online) "Can't reach Home Assistant. Retrying…" else e.message
         }
     }
 
-    suspend fun state(entity: String): EState? = try {
-        val json = JSONObject(requestWithRetry("api/states/$entity"))
-        EState(json.getString("state"), json.optJSONObject("attributes") ?: JSONObject())
-    } catch (e: Exception) {
-        null
+    suspend fun state(entity: String): EState? {
+        if (wsReady) stateCache[entity]?.let { return it }
+        return try {
+            val json = JSONObject(requestWithRetry("api/states/$entity"))
+            EState(json.getString("state"), json.optJSONObject("attributes") ?: JSONObject())
+                .also { stateCache[entity] = it }
+        } catch (e: Exception) {
+            stateCache[entity]
+        }
     }
 
     // MARK: Remote actions
@@ -114,8 +461,8 @@ class Ha(private val prefs: SharedPreferences) {
     suspend fun press(key: Key, tv: TVDevice, room: Room) {
         room.speaker?.let { speaker ->
             when (key) {
-                Key.VOLUME_UP -> return call("media_player", "volume_up", mapOf("entity_id" to speaker))
-                Key.VOLUME_DOWN -> return call("media_player", "volume_down", mapOf("entity_id" to speaker))
+                Key.VOLUME_UP -> return nudgeVolume(speaker, 1)
+                Key.VOLUME_DOWN -> return nudgeVolume(speaker, -1)
                 Key.MUTE -> {
                     val current = state(speaker) ?: return
                     val muted = current.attrs.optBoolean("is_volume_muted", false)
@@ -167,7 +514,7 @@ class Ha(private val prefs: SharedPreferences) {
 
     private suspend fun send(remote: String?, command: String?) {
         if (remote == null || command == null) return
-        call("remote", "send_command", mapOf("entity_id" to remote, "command" to command))
+        call("remote", "send_command", mapOf("entity_id" to remote, "command" to command), fast = true)
     }
 
     suspend fun power(tv: TVDevice) {
@@ -262,6 +609,71 @@ class Ha(private val prefs: SharedPreferences) {
         val link = Channels.deepLink(channel, overrides)
         openApp("YouTube TV", link)
         return link != null
+    }
+
+
+    private fun flushOfflineQueue() {
+        val pending = synchronized(offlineQueue) {
+            val copy = offlineQueue.toList()
+            offlineQueue.clear()
+            copy
+        }
+        for ((domain, service, data) in pending) wsCall(domain, service, data)
+    }
+
+    /** Manual reconnect, used by the health dot fix button. */
+    fun reconnectNow() {
+        reconnectDelayMs = 3000L
+        scope.launch {
+            if (!local) discoverLocal()
+            connectWs()
+        }
+    }
+
+    val wsUp: Boolean get() = wsReady
+
+    /** Cached state without a network round trip, for health checks. */
+    fun cachedState(entity: String): EState? = stateCache[entity]
+
+    /**
+     * Types text on the Apple TV, for search boxes. Home Assistant exposes
+     * this on some remote entities; when it does not, the call simply fails
+     * and the caller shows a note.
+     */
+    suspend fun sendText(text: String): Boolean {
+        val remote = rooms[0].devices.firstOrNull { it.kind == TVKind.APPLE_TV }?.remote ?: return false
+        if (wsCall("remote", "send_text", mapOf("entity_id" to remote, "text" to text))) return true
+        return try {
+            request("api/services/remote/send_text",
+                JSONObject(mapOf("entity_id" to remote, "text" to text)), fast = true)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Downloads artwork bytes for a now-playing picture path or URL. */
+    suspend fun fetchBytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
+        try {
+            val address = if (path.startsWith("http")) path else baseUrl + path
+            val conn = URL(address).openConnection() as HttpURLConnection
+            try {
+                conn.connectTimeout = 4000
+                conn.readTimeout = 6000
+                conn.setRequestProperty("Authorization", "Bearer $token")
+                if (conn.responseCode in 200..299) conn.inputStream.use { it.readBytes() } else null
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Wakes one TV, used by the health dot fix button. */
+    suspend fun wakeDevice(tv: TVDevice) {
+        val s = state(tv.player)
+        if (s == null || s.value in setOf("off", "standby", "unavailable", "unknown")) wake(tv, s)
     }
 
     /** Outdoor weather from Home Assistant, when a weather entity exists. */
