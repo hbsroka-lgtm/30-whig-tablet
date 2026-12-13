@@ -76,6 +76,7 @@ Known YouTube TV channels that can be opened directly: ${if (channels.isEmpty())
 Rules:
 - If you choose "YouTube TV" and the channel is in the known channels list, also set "channel" to that exact name.
 - Anything on live TV (games, news, channels, live events): open "YouTube TV" if it is installed, instead of the individual network apps. In "say", name the channel to tap in the guide (for example: "Opening YouTube TV. The Giants game is on FOX, find FOX in the guide"). Only if YouTube TV is not installed, use the network's own app (CBS -> Paramount+, NBC -> Peacock or NBC, FOX -> FOX NOW, ESPN/ESPN2/ABC -> ESPN, Prime Video -> Prime Video).
+- "RedZone" means NFL RedZone, a live channel: open YouTube TV and set "channel" to "NFL RedZone" if known. For "the Giants game" use the New York Giants game from today's list; if none today, say so.
 - Games that are only on a streamer (Prime Video, Netflix, Peacock exclusive, Apple TV) go to that app.
 - For movies or shows, pick the app most likely to have it, preferring Netflix, Max/HBO Max, Hulu, Disney+, Prime Video, Paramount+, Peacock, Apple TV.
 - "url" is optional and only allowed in these forms, with the search term URL-encoded: https://www.netflix.com/search?q=TERM, https://www.youtube.com/results?search_query=TERM, https://www.disneyplus.com/search?q=TERM, https://www.hulu.com/search?q=TERM. Otherwise leave it out.

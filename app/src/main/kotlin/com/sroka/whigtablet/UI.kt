@@ -687,7 +687,7 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, onClose: () -> Uni
     var text by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var channelText by remember { mutableStateOf(prefs.getString("yt_channels", "CNBC = https://tv.youtube.com/watch/GIBoX-XF5i0") ?: "") }
+    var channelText by remember { mutableStateOf(prefs.getString("yt_channels", "CNBC = https://tv.youtube.com/watch/GIBoX-XF5i0\nNFL RedZone = ") ?: "") }
     var editChannels by remember { mutableStateOf(false) }
 
     fun go(request: String) {
@@ -745,6 +745,10 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, onClose: () -> Uni
                         label = { Text("e.g. a rom-com, or the Giants game") },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(onClick = { text = "NFL RedZone"; go("NFL RedZone") }, enabled = !busy) { Text("🏈 RedZone") }
+                        Button(onClick = { text = "the Giants game"; go("the Giants game") }, enabled = !busy) { Text("Giants game") }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(onClick = {
                             try {
