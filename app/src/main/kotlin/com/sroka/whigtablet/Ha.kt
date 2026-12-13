@@ -62,6 +62,8 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
     private val stateCache = ConcurrentHashMap<String, EState>()
     @Volatile private var started = false
     private var reconnectJob: Job? = null
+    private var reconnectDelayMs = 3000L
+    private val offlineQueue = ArrayDeque<Triple<String, String, Map<String, Any?>>>()
 
     init { start() }
 
@@ -220,6 +222,8 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
                         "auth_ok" -> {
                             wsReady = true
                             online = true
+                            reconnectDelayMs = 3000L
+                            flushOfflineQueue()
                             statesId = msgId.getAndIncrement()
                             webSocket.send(
                                 JSONObject().put("id", statesId).put("type", "get_states").toString()
@@ -280,7 +284,8 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
     private fun scheduleReconnect(gen: Int) {
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
-            delay(3000)
+            delay(reconnectDelayMs)
+            reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(30_000L)
             if (!signedIn || gen != wsGen.get()) return@launch
             // The local address may have moved; check before reconnecting.
             if (local && !probe(baseUrl)) {
@@ -429,7 +434,13 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
             }
             message = null
         } catch (e: Exception) {
-            if (fast) online = false
+            if (fast) {
+                online = false
+            } else {
+                synchronized(offlineQueue) {
+                    if (offlineQueue.size < 50) offlineQueue.addLast(Triple(domain, service, data))
+                }
+            }
             message = if (!online) "Can't reach Home Assistant. Retrying…" else e.message
         }
     }
@@ -598,6 +609,71 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
         val link = Channels.deepLink(channel, overrides)
         openApp("YouTube TV", link)
         return link != null
+    }
+
+
+    private fun flushOfflineQueue() {
+        val pending = synchronized(offlineQueue) {
+            val copy = offlineQueue.toList()
+            offlineQueue.clear()
+            copy
+        }
+        for ((domain, service, data) in pending) wsCall(domain, service, data)
+    }
+
+    /** Manual reconnect, used by the health dot fix button. */
+    fun reconnectNow() {
+        reconnectDelayMs = 3000L
+        scope.launch {
+            if (!local) discoverLocal()
+            connectWs()
+        }
+    }
+
+    val wsUp: Boolean get() = wsReady
+
+    /** Cached state without a network round trip, for health checks. */
+    fun cachedState(entity: String): EState? = stateCache[entity]
+
+    /**
+     * Types text on the Apple TV, for search boxes. Home Assistant exposes
+     * this on some remote entities; when it does not, the call simply fails
+     * and the caller shows a note.
+     */
+    suspend fun sendText(text: String): Boolean {
+        val remote = rooms[0].devices.firstOrNull { it.kind == TVKind.APPLE_TV }?.remote ?: return false
+        if (wsCall("remote", "send_text", mapOf("entity_id" to remote, "text" to text))) return true
+        return try {
+            request("api/services/remote/send_text",
+                JSONObject(mapOf("entity_id" to remote, "text" to text)), fast = true)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Downloads artwork bytes for a now-playing picture path or URL. */
+    suspend fun fetchBytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
+        try {
+            val address = if (path.startsWith("http")) path else baseUrl + path
+            val conn = URL(address).openConnection() as HttpURLConnection
+            try {
+                conn.connectTimeout = 4000
+                conn.readTimeout = 6000
+                conn.setRequestProperty("Authorization", "Bearer $token")
+                if (conn.responseCode in 200..299) conn.inputStream.use { it.readBytes() } else null
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Wakes one TV, used by the health dot fix button. */
+    suspend fun wakeDevice(tv: TVDevice) {
+        val s = state(tv.player)
+        if (s == null || s.value in setOf("off", "standby", "unavailable", "unknown")) wake(tv, s)
     }
 
     /** Outdoor weather from Home Assistant, when a weather entity exists. */
