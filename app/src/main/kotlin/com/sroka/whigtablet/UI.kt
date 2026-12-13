@@ -234,6 +234,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
 
     var title by remember { mutableStateOf<String?>(null) }
     var subtitle by remember { mutableStateOf<String?>(null) }
+    var appName by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf(false) }
     var volume by remember { mutableStateOf<Float?>(null) }
     var dragging by remember { mutableStateOf(false) }
@@ -261,6 +262,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 val name = s.attrs.str("media_title")
                 val app = s.attrs.str("app_name")
                 title = if (active) name ?: app else null
+                appName = if (active) app else null
                 subtitle = if (active) (s.attrs.str("media_series_title") ?: s.attrs.str("media_artist")
                     ?: if (name != null) app else null) else null
                 playing = s.value == "playing"
@@ -294,9 +296,10 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     if (assistOpen) AssistantDialog(ha, prefs) { assistOpen = false }
 
     val apps = StreamingApp.available(tv.kind)
-    val shownApp = StreamingApp.all.firstOrNull {
-        it.appleSource == subtitle || it.appleSource == title || it.name == subtitle || it.name == title
-    }
+    val shownApp = StreamingApp.all.firstOrNull { it.appleSource == appName || it.name == appName }
+        ?: StreamingApp.all.firstOrNull {
+            it.appleSource == subtitle || it.appleSource == title || it.name == subtitle || it.name == title
+        }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // Top bar
