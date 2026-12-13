@@ -593,14 +593,20 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
         if (wasOff) watchTv()
         call("media_player", "select_source", mapOf("entity_id" to appleTv, "source" to name))
         if (url != null) {
+            // tvOS ignores the youtubetv:// scheme (it only works on iOS), so
+            // channel links go out as https://tv.youtube.com/watch/<id>,
+            // which the Apple TV routes into the YouTube TV app.
+            val link = if (url.startsWith("youtubetv://watch/")) {
+                "https://tv.youtube.com/watch/" + url.removePrefix("youtubetv://watch/")
+            } else url
             // YouTube TV needs a moment to be ready for a channel deep link,
             // longer on a cold start. Send it, then send it once more in case
             // the first one landed before the app was listening.
             kotlinx.coroutines.delay(if (wasOff) 8000 else 4500)
-            call("media_player", "play_media", mapOf("entity_id" to appleTv, "media_content_type" to "url", "media_content_id" to url))
-            if (url.startsWith("youtubetv://")) {
+            call("media_player", "play_media", mapOf("entity_id" to appleTv, "media_content_type" to "url", "media_content_id" to link))
+            if (link.contains("tv.youtube.com/watch/")) {
                 kotlinx.coroutines.delay(3500)
-                call("media_player", "play_media", mapOf("entity_id" to appleTv, "media_content_type" to "url", "media_content_id" to url))
+                call("media_player", "play_media", mapOf("entity_id" to appleTv, "media_content_type" to "url", "media_content_id" to link))
             }
         }
     }
