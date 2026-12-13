@@ -9,10 +9,35 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /** "I want to watch a rom-com" / "the Giants game": Claude picks the app, the Apple TV opens it. */
 object Assistant {
     class Decision(val app: String?, val url: String?, val say: String, val channel: String? = null)
+
+    /** One game today, for the sports strip and for the assistant prompt. */
+    class Game(
+        val league: String,
+        val name: String,
+        val shortName: String,
+        val startUtc: String,
+        val status: String,
+        val live: Boolean,
+        val networks: List<String>,
+    ) {
+        /** "7:30 PM" in local time, or the live status. */
+        fun whenLabel(): String {
+            if (live) return status
+            return try {
+                val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", Locale.US)
+                parser.timeZone = TimeZone.getTimeZone("UTC")
+                val date = parser.parse(startUtc) ?: return status
+                SimpleDateFormat("h:mm a", Locale.US).format(date)
+            } catch (_: Exception) {
+                status
+            }
+        }
+    }
 
     private val leagues = listOf(
         "football/nfl", "basketball/nba", "hockey/nhl", "baseball/mlb",
@@ -31,8 +56,8 @@ object Assistant {
     }
 
     /** Today's games and the networks showing them, from ESPN's public scoreboard. */
-    suspend fun sports(): String = withContext(Dispatchers.IO) {
-        val out = StringBuilder()
+    suspend fun games(): List<Game> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<Game>()
         for (league in leagues) {
             try {
                 val events = JSONObject(fetch("https://site.api.espn.com/apis/site/v2/sports/$league/scoreboard"))
@@ -46,14 +71,34 @@ object Assistant {
                         val names = broadcasts.getJSONObject(b).optJSONArray("names") ?: continue
                         for (n in 0 until names.length()) nets.add(names.getString(n))
                     }
-                    val status = e.getJSONObject("status").getJSONObject("type").getString("description")
-                    out.append("${league.substringAfter('/')}: ${e.getString("name")} | ${e.getString("date")} | $status | ${nets.joinToString("/").ifBlank { "unknown network" }}\n")
+                    val type = e.getJSONObject("status").getJSONObject("type")
+                    out.add(
+                        Game(
+                            league = league.substringAfter('/'),
+                            name = e.getString("name"),
+                            shortName = e.optString("shortName", e.getString("name")),
+                            startUtc = e.getString("date"),
+                            status = type.getString("description"),
+                            live = type.optString("state") == "in",
+                            networks = nets,
+                        ),
+                    )
                 }
             } catch (_: Exception) {
             }
         }
-        out.toString().take(7000)
+        // Live games first, then by start time.
+        out.sortedWith(compareByDescending<Game> { it.live }.thenBy { it.startUtc })
     }
+
+    /** The games list as text for the assistant prompt. */
+    fun gamesText(games: List<Game>): String =
+        games.joinToString("\n") { g ->
+            "${g.league}: ${g.name} | ${g.startUtc} | ${g.status} | " +
+                g.networks.joinToString("/").ifBlank { "unknown network" }
+        }.take(7000)
+
+    suspend fun sports(): String = gamesText(games())
 
     /** Parses lines like "FOX = https://tv.youtube.com/watch/AbC123" into name -> id. */
     fun parseChannels(raw: String): Map<String, String> =
@@ -67,16 +112,17 @@ object Assistant {
         withContext(Dispatchers.IO) {
             val now = SimpleDateFormat("EEEE h:mm a z", Locale.US).format(Date())
             val system = """You control an Apple TV in a living room. Choose the best app for the request.
-Reply with ONLY a JSON object: {"app": "<exact name from the installed apps list>", "url": "<optional>", "say": "<one short friendly sentence>"}.
+Reply with ONLY a JSON object: {"app": "<exact name from the installed apps list>", "url": "<optional>", "channel": "<optional>", "say": "<one short friendly sentence>"}.
 Installed apps (the person subscribes to all of them): ${apps.joinToString(", ")}
 Current time: $now
-Games today (league: matchup | start time UTC | status | network): 
+Games today (league: matchup | start time UTC | status | network):
 $games
-Known YouTube TV channels that can be opened directly: ${if (channels.isEmpty()) "none" else channels.joinToString(", ")}
+YouTube TV channels that can be tuned directly, by exact name: ${if (channels.isEmpty()) "none" else channels.joinToString(", ")}
 Rules:
-- If you choose "YouTube TV" and the channel is in the known channels list, also set "channel" to that exact name.
-- Anything on live TV (games, news, channels, live events): open "YouTube TV" if it is installed, instead of the individual network apps. In "say", name the channel to tap in the guide (for example: "Opening YouTube TV. The Giants game is on FOX, find FOX in the guide"). Only if YouTube TV is not installed, use the network's own app (CBS -> Paramount+, NBC -> Peacock or NBC, FOX -> FOX NOW, ESPN/ESPN2/ABC -> ESPN, Prime Video -> Prime Video).
-- "RedZone" means NFL RedZone, a live channel: open YouTube TV and set "channel" to "NFL RedZone" if known. For "the Giants game" use the New York Giants game from today's list; if none today, say so.
+- Anything on live TV (games, news, channels, live events): open "YouTube TV" if it is installed, instead of the individual network apps. Always set "channel" to the network carrying it, using the exact name from the channel list when it is there (for example "FOX", "ESPN", "NFL NETWORK", "YES NETWORK"). The tablet tunes straight to that channel, so in "say" just confirm, for example: "Tuning to FOX for the Giants game." Never tell the person to find anything in a guide.
+- If the network is not in the channel list, still set "channel" to the network name. The tablet opens YouTube TV and the person may need one tap in the guide, so say that plainly.
+- Only if YouTube TV is not installed, use the network's own app (CBS -> Paramount+, NBC -> Peacock or NBC, FOX -> FOX NOW, ESPN/ESPN2/ABC -> ESPN, Prime Video -> Prime Video).
+- "RedZone" means NFL RedZone, a live channel: open YouTube TV and set "channel" to "NFL REDZONE". For "the Giants game" use the New York Giants game from today's list; if none today, say so. Same for the Jets, Yankees, Mets, Knicks, Nets, Rangers and Islanders: find their game today and tune to its network.
 - Games that are only on a streamer (Prime Video, Netflix, Peacock exclusive, Apple TV) go to that app.
 - For movies or shows, pick the app most likely to have it, preferring Netflix, Max/HBO Max, Hulu, Disney+, Prime Video, Paramount+, Peacock, Apple TV.
 - "url" is optional and only allowed in these forms, with the search term URL-encoded: https://www.netflix.com/search?q=TERM, https://www.youtube.com/results?search_query=TERM, https://www.disneyplus.com/search?q=TERM, https://www.hulu.com/search?q=TERM. Otherwise leave it out.

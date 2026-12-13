@@ -236,12 +236,44 @@ class Ha(private val prefs: SharedPreferences) {
     /** Opens an app on the Apple TV, waking everything first if it is off. */
     suspend fun openApp(name: String, url: String?) {
         val st = state(appleTv)
-        if (st == null || st.value in setOf("off", "standby", "unavailable", "unknown")) watchTv()
+        val wasOff = st == null || st.value in setOf("off", "standby", "unavailable", "unknown")
+        if (wasOff) watchTv()
         call("media_player", "select_source", mapOf("entity_id" to appleTv, "source" to name))
         if (url != null) {
-            kotlinx.coroutines.delay(4000)
+            // YouTube TV needs a moment to be ready for a channel deep link,
+            // longer on a cold start. Send it, then send it once more in case
+            // the first one landed before the app was listening.
+            kotlinx.coroutines.delay(if (wasOff) 8000 else 4500)
             call("media_player", "play_media", mapOf("entity_id" to appleTv, "media_content_type" to "url", "media_content_id" to url))
+            if (url.startsWith("youtubetv://")) {
+                kotlinx.coroutines.delay(3500)
+                call("media_player", "play_media", mapOf("entity_id" to appleTv, "media_content_type" to "url", "media_content_id" to url))
+            }
         }
+    }
+
+    /**
+     * Tunes YouTube TV straight to a channel. Returns true when a deep link
+     * was sent, false when the channel has no known id yet (local and
+     * regional channels need a link pasted once) and YouTube TV was simply
+     * opened for a manual pick in the guide.
+     */
+    suspend fun tuneChannel(channel: String?, overrides: Map<String, String>): Boolean {
+        val link = Channels.deepLink(channel, overrides)
+        openApp("YouTube TV", link)
+        return link != null
+    }
+
+    /** Outdoor weather from Home Assistant, when a weather entity exists. */
+    suspend fun weather(): Pair<String, Int?>? {
+        for (entity in listOf("weather.home", "weather.forecast_home", "weather.home_assistant")) {
+            val s = state(entity) ?: continue
+            if (s.value in setOf("unavailable", "unknown")) continue
+            val temp = if (s.attrs.isNull("temperature")) null
+            else s.attrs.optDouble("temperature").toInt()
+            return s.value.replace('-', ' ') to temp
+        }
+        return null
     }
 
     suspend fun selectSource(entity: String, source: String) =
