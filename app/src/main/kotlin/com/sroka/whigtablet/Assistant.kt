@@ -12,7 +12,7 @@ import java.util.Locale
 
 /** "I want to watch a rom-com" / "the Giants game": Claude picks the app, the Apple TV opens it. */
 object Assistant {
-    class Decision(val app: String?, val url: String?, val say: String)
+    class Decision(val app: String?, val url: String?, val say: String, val channel: String? = null)
 
     private val leagues = listOf(
         "football/nfl", "basketball/nba", "hockey/nhl", "baseball/mlb",
@@ -55,7 +55,15 @@ object Assistant {
         out.toString().take(7000)
     }
 
-    suspend fun decide(apiKey: String, request: String, apps: List<String>, games: String): Decision =
+    /** Parses lines like "FOX = https://tv.youtube.com/watch/AbC123" into name -> id. */
+    fun parseChannels(raw: String): Map<String, String> =
+        raw.lines().mapNotNull { line ->
+            val name = line.substringBefore('=').trim()
+            val id = line.substringAfter('=', "").trim().substringBefore('?').trimEnd('/').substringAfterLast('/')
+            if (name.isNotEmpty() && id.isNotEmpty()) name.uppercase() to id else null
+        }.toMap()
+
+    suspend fun decide(apiKey: String, request: String, apps: List<String>, games: String, channels: List<String>): Decision =
         withContext(Dispatchers.IO) {
             val now = SimpleDateFormat("EEEE h:mm a z", Locale.US).format(Date())
             val system = """You control an Apple TV in a living room. Choose the best app for the request.
@@ -64,7 +72,9 @@ Installed apps (the person subscribes to all of them): ${apps.joinToString(", ")
 Current time: $now
 Games today (league: matchup | start time UTC | status | network): 
 $games
+Known YouTube TV channels that can be opened directly: ${if (channels.isEmpty()) "none" else channels.joinToString(", ")}
 Rules:
+- If you choose "YouTube TV" and the channel is in the known channels list, also set "channel" to that exact name.
 - Anything on live TV (games, news, channels, live events): open "YouTube TV" if it is installed, instead of the individual network apps. In "say", name the channel to tap in the guide (for example: "Opening YouTube TV. The Giants game is on FOX, find FOX in the guide"). Only if YouTube TV is not installed, use the network's own app (CBS -> Paramount+, NBC -> Peacock or NBC, FOX -> FOX NOW, ESPN/ESPN2/ABC -> ESPN, Prime Video -> Prime Video).
 - Games that are only on a streamer (Prime Video, Netflix, Peacock exclusive, Apple TV) go to that app.
 - For movies or shows, pick the app most likely to have it, preferring Netflix, Max/HBO Max, Hulu, Disney+, Prime Video, Paramount+, Peacock, Apple TV.
@@ -95,7 +105,7 @@ Rules:
                 val json = JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1))
                 val app = if (json.isNull("app")) null else json.getString("app")
                 val url = if (json.has("url") && !json.isNull("url")) json.getString("url").ifBlank { null } else null
-                Decision(app, url, json.optString("say", "On it"))
+                Decision(app, url, json.optString("say", "On it"), if (json.has("channel") && !json.isNull("channel")) json.getString("channel") else null)
             } catch (e: Exception) {
                 Decision(null, null, "Couldn't reach the assistant. Check Wi-Fi and the key")
             } finally {

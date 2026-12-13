@@ -687,6 +687,8 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, onClose: () -> Uni
     var text by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var channelText by remember { mutableStateOf(prefs.getString("yt_channels", "CNBC = https://tv.youtube.com/watch/GIBoX-XF5i0") ?: "") }
+    var editChannels by remember { mutableStateOf(false) }
 
     fun go(request: String) {
         val k = key ?: return
@@ -696,10 +698,12 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, onClose: () -> Uni
         scope.launch {
             val apps = ha.installedApps()
             val games = Assistant.sports()
-            val d = Assistant.decide(k, request, apps, games)
+            val map = Assistant.parseChannels(channelText)
+            val d = Assistant.decide(k, request, apps, games, map.keys.toList())
             if (d.app != null) {
                 status = d.say
-                ha.openApp(d.app, d.url)
+                val id = d.channel?.uppercase()?.let { map[it] }
+                ha.openApp(d.app, if (id != null) "youtubetv://watch/$id" else d.url)
             } else {
                 status = d.say
             }
@@ -755,8 +759,21 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, onClose: () -> Uni
                         }) { Text("🎤 Speak") }
                         Button(onClick = { go(text) }, enabled = !busy) { Text("Go") }
                     }
-                    TextButton(onClick = { prefs.edit().remove("claude_key").apply(); key = null }) {
-                        Text("Change key", color = Color.White.copy(alpha = 0.7f))
+                    Row {
+                        TextButton(onClick = { editChannels = !editChannels }) {
+                            Text("Channel links", color = Color.White.copy(alpha = 0.7f))
+                        }
+                        TextButton(onClick = { prefs.edit().remove("claude_key").apply(); key = null }) {
+                            Text("Change key", color = Color.White.copy(alpha = 0.7f))
+                        }
+                    }
+                    if (editChannels) {
+                        Text("One per line: NAME = link copied from the YouTube TV app (Share → Copy link)", fontSize = 13.sp)
+                        OutlinedTextField(
+                            value = channelText,
+                            onValueChange = { channelText = it; prefs.edit().putString("yt_channels", it).apply() },
+                            modifier = Modifier.fillMaxWidth().height(150.dp),
+                        )
                     }
                 }
                 status?.let { Text(it, fontSize = 16.sp, color = Color(0xFF9DFFC4)) }
