@@ -199,6 +199,15 @@ class Ha(private val prefs: SharedPreferences) {
         }
     }
 
+    /** One tap: wake the TV and Apple TV, then point the TV at HDMI and the soundbar at TV audio. */
+    suspend fun watchTv() {
+        call("media_player", "turn_on", mapOf("entity_id" to "media_player.living_room_frame_tv"))
+        call("remote", "turn_on", mapOf("entity_id" to "remote.living_room_2_living_room_2"))
+        kotlinx.coroutines.delay(6000)
+        call("media_player", "select_source", mapOf("entity_id" to "media_player.living_room_frame_tv", "source" to "HDMI"))
+        call("media_player", "select_source", mapOf("entity_id" to "media_player.living_room", "source" to "TV"))
+    }
+
     suspend fun selectSource(entity: String, source: String) =
         call("media_player", "select_source", mapOf("entity_id" to entity, "source" to source))
 

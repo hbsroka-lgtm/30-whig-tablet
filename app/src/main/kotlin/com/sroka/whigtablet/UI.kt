@@ -274,6 +274,14 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 prefs.edit().putString("device_living", room.devices[i].player).apply()
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(Brush.linearGradient(listOf(blue, deepBlue)))
+                        .clickable { buzz(); enqueue { ha.watchTv() } }
+                        .padding(horizontal = 22.dp, vertical = 13.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Watch TV", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                 GlassButton(Icons.Filled.Lightbulb, "Lights", 48.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
                 Box {
                     GlassButton(Icons.Filled.Input, "Input", 48.dp) { inputOpen = true }
