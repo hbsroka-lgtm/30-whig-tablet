@@ -16,6 +16,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -69,6 +71,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -106,6 +109,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 private fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -148,6 +155,17 @@ fun App(ha: Ha, prefs: SharedPreferences) {
                 ),
         ) {
             if (ha.signedIn) RemoteScreen(ha, prefs) else SignIn(ha)
+            // Calmer after dark: a soft veil over everything, taps pass through.
+            var hour by remember { mutableStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                    delay(60_000)
+                }
+            }
+            if (hour >= 22 || hour < 6) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
+            }
         }
     }
 }
@@ -223,6 +241,79 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             if (opening == message) opening = null
         }
     }
+    // Spoken confirmation for voice requests.
+    val context0 = LocalContext.current
+    val tts = remember { android.speech.tts.TextToSpeech(context0) { } }
+    DisposableEffect(Unit) { onDispose { tts.shutdown() } }
+    fun speak(message: String) {
+        try {
+            tts.speak(message, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "whig")
+        } catch (_: Exception) {
+        }
+    }
+
+    var assistOpen by remember { mutableStateOf(false) }
+    var assistPreset by remember { mutableStateOf<String?>(null) }
+    var assistSpeak by remember { mutableStateOf(false) }
+
+    /** One-tap voice: hear the request, decide, tune, confirm out loud. */
+    fun runAssistant(request: String) {
+        val key = prefs.getString("claude_key", null)
+        if (key == null) {
+            assistPreset = request
+            assistOpen = true
+            return
+        }
+        announce("On it…")
+        feedbackScope.launch {
+            val overrides = Assistant.parseChannels(prefs.getString("yt_channels", "") ?: "")
+            val d = Assistant.decide(
+                key, request, ha.installedApps(),
+                Assistant.gamesText(Assistant.games()),
+                Channels.knownNames(overrides),
+            )
+            if (d.app == null) {
+                announce(d.say)
+                speak(d.say)
+            } else if (d.channel != null) {
+                val tuned = Channels.idFor(d.channel, overrides) != null
+                val say = if (tuned) d.say
+                else "Opening YouTube TV. ${d.channel} needs one tap in the guide."
+                announce(say)
+                speak(say)
+                enqueue { ha.tuneChannel(d.channel, overrides) }
+            } else {
+                announce(d.say)
+                speak(d.say)
+                enqueue { ha.openApp(d.app, d.url) }
+            }
+        }
+    }
+
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (heard != null) runAssistant(heard)
+        else announce("Didn't hear that. Tap the mic and try again")
+    }
+    fun listen() {
+        if (prefs.getString("claude_key", null) == null) {
+            assistSpeak = false
+            assistOpen = true
+            return
+        }
+        announce("Listening…")
+        try {
+            voiceLauncher.launch(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "What do you want to watch?"),
+            )
+        } catch (_: Exception) {
+            assistSpeak = true
+            assistOpen = true
+        }
+    }
+
     var pendingNav by remember { mutableStateOf(0) }
     fun press(key: Key) {
         val nav = key == Key.UP || key == Key.DOWN || key == Key.LEFT || key == Key.RIGHT
@@ -247,13 +338,28 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     var inputOpen by remember { mutableStateOf(false) }
     var lightsOpen by remember { mutableStateOf(false) }
     var homeOpen by remember { mutableStateOf(false) }
-    var assistOpen by remember { mutableStateOf(false) }
-    var assistPreset by remember { mutableStateOf<String?>(null) }
-    var assistSpeak by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
     var found by remember { mutableStateOf<Updater.Found?>(null) }
+    // Ambient header: clock, weather, today's games.
+    var clock by remember { mutableStateOf(Date()) }
+    var weather by remember { mutableStateOf<Pair<String, Int?>?>(null) }
+    var games by remember { mutableStateOf<List<Assistant.Game>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clock = Date()
+            delay(10_000)
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            weather = ha.weather()
+            games = Assistant.games().filter { it.networks.isNotEmpty() }.take(14)
+            delay(15 * 60_000)
+        }
+    }
+
     LaunchedEffect(Unit) {
         found = Updater.check(context)
         if (found?.newer == true) note = "Update available: open ⋮ and tap Update app"
@@ -315,15 +421,36 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
         // Top bar
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Living Room", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        SimpleDateFormat("h:mm", Locale.US).format(clock),
+                        fontSize = 44.sp, fontWeight = FontWeight.Light,
+                    )
+                    Column(Modifier.padding(bottom = 6.dp)) {
+                        Text(
+                            SimpleDateFormat("EEEE, MMMM d", Locale.US).format(clock),
+                            fontSize = 16.sp, color = Color.White.copy(alpha = 0.85f),
+                        )
+                        val w = weather
+                        Text(
+                            if (w != null) {
+                                val temp = w.second?.let { "$it° · " } ?: ""
+                                "$temp${w.first.replaceFirstChar { it.uppercase() }} · Living Room"
+                            } else "Living Room · 30 Whig",
+                            fontSize = 15.sp, color = Color.White.copy(alpha = 0.65f),
+                        )
+                    }
+                }
                 val status = if (!ha.online) "Reconnecting to Home Assistant…" else ha.message ?: note
-                Text(
-                    status ?: "30 Whig",
-                    fontSize = 15.sp,
-                    color = if (status != null) Color(0xFFFFD27A) else Color.White.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (status != null) {
+                    Text(
+                        status,
+                        fontSize = 15.sp,
+                        color = Color(0xFFFFD27A),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Segmented(
                 options = room.devices.map { it.label },
@@ -334,7 +461,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 prefs.edit().putString("device_living", room.devices[i].player).apply()
             }
             Row(Modifier.padding(start = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                GlassButton(Icons.Filled.Mic, "Ask", 50.dp, tint = Color(0xFF7DFFB0)) { announce("Listening…"); assistSpeak = true; assistOpen = true }
+                GlassButton(Icons.Filled.Mic, "Ask", 56.dp, tint = Color(0xFF7DFFB0)) { listen() }
                 GlassButton(Icons.Filled.Lightbulb, "Lights", 50.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
                 GlassButton(Icons.Filled.Tune, "Home", 50.dp, tint = Color(0xFFFF9F6B)) { homeOpen = true }
                 Box {
@@ -349,6 +476,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 Box {
                     GlassButton(Icons.Filled.MoreVert, "More", 50.dp) { menuOpen = true }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text("Ask by typing") }, onClick = { menuOpen = false; assistSpeak = false; assistOpen = true })
                         DropdownMenuItem(text = { Text("Turn off all TVs") }, onClick = { menuOpen = false; enqueue { ha.allOff() } })
                         DropdownMenuItem(
                             text = { Text(if (found?.newer == true) "Update app (new build)" else "Update app") },
@@ -386,6 +514,43 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                             },
                         )
                         DropdownMenuItem(text = { Text("Sign out") }, onClick = { menuOpen = false; ha.signOut() })
+                    }
+                }
+            }
+        }
+
+        if (games.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                games.forEach { game ->
+                    val network = game.networks.firstOrNull()
+                    Column(
+                        Modifier
+                            .glassPanel(22.dp)
+                            .clickable {
+                                val overrides = Assistant.parseChannels(prefs.getString("yt_channels", "") ?: "")
+                                val tuned = Channels.idFor(network, overrides) != null
+                                announce(
+                                    if (tuned) "Tuning to $network…"
+                                    else "Opening YouTube TV. $network needs one tap in the guide",
+                                )
+                                enqueue { ha.tuneChannel(network, overrides) }
+                            }
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                    ) {
+                        Text(
+                            game.shortName,
+                            fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            listOf(game.whenLabel(), network ?: "").filter { it.isNotBlank() }.joinToString(" · "),
+                            fontSize = 14.sp,
+                            color = if (game.live) Color(0xFF7DFFB0) else Color.White.copy(alpha = 0.7f),
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -481,7 +646,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                                     } else {
                                         RedZoneTile(g) {
                                             announce("Tuning RedZone…")
-                                            val id = Assistant.parseChannels(prefs.getString("yt_channels", "") ?: "")["NFL REDZONE"]
+                                            val id = Channels.idFor("NFL REDZONE", Assistant.parseChannels(prefs.getString("yt_channels", "") ?: ""))
                                             enqueue { ha.watchRedZone(id) }
                                         }
                                     }
@@ -874,7 +1039,7 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, a
     var text by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var channelText by remember { mutableStateOf(prefs.getString("yt_channels", "CNBC = https://tv.youtube.com/watch/GIBoX-XF5i0\nNFL RedZone = ") ?: "") }
+    var channelText by remember { mutableStateOf(prefs.getString("yt_channels", "FOX = \nCBS = \nNBC = \nNFL RedZone = \nYES Network = ") ?: "") }
     var editChannels by remember { mutableStateOf(false) }
 
     fun go(request: String) {
@@ -886,11 +1051,15 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, a
             val apps = ha.installedApps()
             val games = Assistant.sports()
             val map = Assistant.parseChannels(channelText)
-            val d = Assistant.decide(k, request, apps, games, map.keys.toList())
-            if (d.app != null) {
+            val d = Assistant.decide(k, request, apps, games, Channels.knownNames(map))
+            if (d.app != null && d.channel != null) {
+                val tuned = Channels.idFor(d.channel, map) != null
+                status = if (tuned) d.say
+                else "Opening YouTube TV. ${d.channel} needs one tap in the guide, or paste its link below once."
+                ha.tuneChannel(d.channel, map)
+            } else if (d.app != null) {
                 status = d.say
-                val id = d.channel?.uppercase()?.let { map[it] }
-                ha.openApp(d.app, if (id != null) "youtubetv://watch/$id" else d.url)
+                ha.openApp(d.app, d.url)
             } else {
                 status = d.say
             }
@@ -980,7 +1149,7 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, a
                         }
                     }
                     if (editChannels) {
-                        Text("One per line: NAME = link copied from the YouTube TV app (Share → Copy link)", fontSize = 13.sp)
+                        Text("National channels are built in. Local and regional ones (FOX, CBS, NBC, RedZone, YES) differ by market: paste each link once, NAME = link copied from the YouTube TV app (Share, Copy link)", fontSize = 13.sp)
                         OutlinedTextField(
                         colors = fieldColors(),
                             value = channelText,
