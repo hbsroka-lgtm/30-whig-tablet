@@ -129,7 +129,7 @@ Rules:
 - If nothing fits, set "app" to null and explain in "say"."""
             val body = JSONObject()
                 .put("model", "claude-haiku-5-5")
-                .put("max_tokens", 400)
+                .put("max_tokens", 1024)
                 .put("system", system)
                 .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", request)))
             val c = URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection
@@ -147,9 +147,32 @@ Rules:
                     val msg = try { JSONObject(err).getJSONObject("error").getString("message") } catch (_: Exception) { "HTTP ${c.responseCode}" }
                     return@withContext Decision(null, null, "Claude said: $msg")
                 }
-                val text = JSONObject(c.inputStream.use { String(it.readBytes()) })
-                    .getJSONArray("content").getJSONObject(0).getString("text")
-                val json = JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1))
+                val raw = c.inputStream.use { String(it.readBytes()) }
+                val reply = JSONObject(raw)
+                // Content can lead with a non-text block (for example thinking),
+                // so gather text from every block that carries it.
+                val blocks = reply.optJSONArray("content") ?: JSONArray()
+                val text = buildString {
+                    for (i in 0 until blocks.length()) {
+                        val block = blocks.optJSONObject(i) ?: continue
+                        if (block.optString("type") == "text" || block.has("text")) {
+                            append(block.optString("text"))
+                        }
+                    }
+                }
+                if (text.isBlank()) {
+                    val stop = reply.optString("stop_reason", "unknown")
+                    return@withContext Decision(
+                        null, null,
+                        "The assistant sent no answer (stop: $stop). ${raw.take(120)}",
+                    )
+                }
+                val start = text.indexOf('{')
+                val end = text.lastIndexOf('}')
+                if (start < 0 || end <= start) {
+                    return@withContext Decision(null, null, "The assistant answered oddly: ${text.take(120)}")
+                }
+                val json = JSONObject(text.substring(start, end + 1))
                 val app = if (json.isNull("app")) null else json.getString("app")
                 val url = if (json.has("url") && !json.isNull("url")) json.getString("url").ifBlank { null } else null
                 Decision(app, url, json.optString("say", "On it"), if (json.has("channel") && !json.isNull("channel")) json.getString("channel") else null)
