@@ -92,7 +92,10 @@ object Channels {
     fun idFor(name: String?, overrides: Map<String, String>): String? {
         if (name == null) return null
         val key = normalize(name)
+        // A blank or malformed pasted override must never shadow the
+        // built-in id. Real watch ids are 11 characters.
         val pasted = overrides.entries.firstOrNull { normalize(it.key) == key }?.value
+            ?.trim()?.takeIf { it.length >= 8 }
         return pasted ?: builtIn[key]
     }
 
