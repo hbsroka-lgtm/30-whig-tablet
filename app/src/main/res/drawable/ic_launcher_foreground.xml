@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- thin electric blue rounded square outline -->
+    <path
+        android:pathData="M40,24 L68,24 A16,16 0 0 1 84,40 L84,68 A16,16 0 0 1 68,84 L40,84 A16,16 0 0 1 24,68 L24,40 A16,16 0 0 1 40,24 Z"
+        android:strokeWidth="2"
+        android:strokeColor="#2E7CF6"
+        android:fillColor="#00000000" />
+    <!-- soft blue glow behind the play triangle -->
+    <path
+        android:pathData="M42,34 L42,70 Q42,76 47,73 L74,56 Q78,53 74,50 L47,33 Q42,30 42,34 Z"
+        android:fillColor="#332E7CF6" />
+    <!-- large white play triangle -->
+    <path
+        android:pathData="M45,38 L45,66 Q45,70 49,68 L70,55 Q73,53 70,51 L49,38 Q45,36 45,38 Z"
+        android:fillColor="#FFFFFF" />
+    <!-- tiny microphone at bottom center -->
+    <path
+        android:pathData="M51.8,72.5 a2.2,2.2 0 0 1 4.4,0 l0,3.2 a2.2,2.2 0 0 1 -4.4,0 Z"
+        android:fillColor="#2E7CF6" />
+    <path
+        android:pathData="M49.5,75.5 a4.5,4.5 0 0 0 9,0"
+        android:strokeWidth="1.4"
+        android:strokeColor="#2E7CF6"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M54,80 L54,82"
+        android:strokeWidth="1.4"
+        android:strokeColor="#2E7CF6" />
+</vector>
