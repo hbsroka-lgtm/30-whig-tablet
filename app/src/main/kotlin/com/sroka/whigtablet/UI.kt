@@ -707,33 +707,31 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                             }
                         },
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        QuickChip("💡 Lights on", Modifier.weight(1f)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QuickChip("💡 Lights", Modifier.weight(1f)) {
                             announce("Lights on"); enqueue { ha.call("light", "turn_on", mapOf("entity_id" to "light.living_room_lights", "brightness_pct" to 100)) }
                         }
                         QuickChip("Dim", Modifier.weight(1f)) {
                             announce("Dimming lights"); enqueue { ha.call("light", "turn_on", mapOf("entity_id" to "light.living_room_lights", "brightness_pct" to 25)) }
                         }
-                        QuickChip("Lights off", Modifier.weight(1f)) {
+                        QuickChip("Off", Modifier.weight(1f)) {
                             announce("Lights off"); enqueue { ha.call("light", "turn_off", mapOf("entity_id" to "light.living_room_lights")) }
                         }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        QuickChip("TV: HDMI", Modifier.weight(1f)) {
+                        QuickChip("HDMI", Modifier.weight(1f)) {
                             announce("Switching to HDMI"); enqueue { ha.selectSource("media_player.living_room_frame_tv", "HDMI") }
                         }
-                        QuickChip("TV: apps", Modifier.weight(1f)) {
+                        QuickChip("TV apps", Modifier.weight(1f)) {
                             announce("Switching to TV apps"); enqueue { ha.selectSource("media_player.living_room_frame_tv", "TV") }
                         }
-                        QuickChip("Sound: TV", Modifier.weight(1f)) {
+                        QuickChip("Sound", Modifier.weight(1f)) {
                             announce("Soundbar to TV audio"); enqueue { ha.selectSource("media_player.living_room", "TV") }
                         }
                     }
                     TouchPad(Modifier.weight(1f).fillMaxWidth()) { press(it) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        GlassButton(Icons.Filled.VolumeOff, "Mute", 72.dp) { press(Key.MUTE) }
-                        GlassButton(Icons.Filled.VolumeDown, "Volume down", 72.dp) { press(Key.VOLUME_DOWN) }
-                        Box(Modifier.weight(1f).height(88.dp), contentAlignment = Alignment.Center) {
+                        GlassButton(Icons.Filled.VolumeOff, "Mute", 58.dp) { press(Key.MUTE) }
+                        GlassButton(Icons.Filled.VolumeDown, "Volume down", 58.dp) { press(Key.VOLUME_DOWN) }
+                        Box(Modifier.weight(1f).height(64.dp), contentAlignment = Alignment.Center) {
                             volume?.let { level ->
                                 val target = room.speaker ?: tv.player
                                 Slider(
@@ -753,14 +751,14 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                                 )
                             }
                         }
-                        GlassButton(Icons.Filled.VolumeUp, "Volume up", 72.dp) { press(Key.VOLUME_UP) }
+                        GlassButton(Icons.Filled.VolumeUp, "Volume up", 58.dp) { press(Key.VOLUME_UP) }
                     }
                 }
             }
             val right: @Composable (Modifier) -> Unit = { m ->
                 BoxWithConstraints(m) {
                     val gap = 10.dp
-                    val extraRows = 2
+                    val extraRows = 1
                     var cols = 4
                     var best = 0.dp
                     for (c in listOf(3, 4, 5, 6)) {
@@ -775,16 +773,6 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                         verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            GlassButton(Icons.Filled.ArrowBack, "Back", s) { press(Key.BACK) }
-                            GlassButton(Icons.Filled.Menu, "Menu", s) { press(Key.MENU) }
-                            GlassButton(Icons.Filled.Home, "Home", s) { press(Key.HOME) }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                            GlassButton(Icons.Filled.FastRewind, "Rewind", s) { press(Key.REWIND) }
-                            GlassButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play or pause", s * 1.15f, primary = true) { press(Key.PLAY_PAUSE) }
-                            GlassButton(Icons.Filled.FastForward, "Forward", s) { press(Key.FORWARD) }
-                        }
                         tiles.chunked(cols).forEach { rowApps ->
                             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                                 rowApps.forEach { app ->
@@ -804,13 +792,22 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                                 }
                             }
                         }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                            val n = minOf(g * 0.62f, 64.dp)
+                            GlassButton(Icons.Filled.ArrowBack, "Back", n) { press(Key.BACK) }
+                            GlassButton(Icons.Filled.Menu, "Menu", n) { press(Key.MENU) }
+                            GlassButton(Icons.Filled.Home, "Home", n) { press(Key.HOME) }
+                            GlassButton(Icons.Filled.FastRewind, "Rewind", n) { press(Key.REWIND) }
+                            GlassButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play or pause", n * 1.15f, primary = true) { press(Key.PLAY_PAUSE) }
+                            GlassButton(Icons.Filled.FastForward, "Forward", n) { press(Key.FORWARD) }
+                        }
                     }
                 }
             }
             if (wide) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     right(Modifier.weight(1f).fillMaxHeight())
-                    left(Modifier.weight(1.1f).fillMaxHeight())
+                    left(Modifier.weight(1.3f).fillMaxHeight())
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -884,19 +881,19 @@ private fun NowPlaying(
         when {
             artwork != null -> Image(
                 artwork, title,
-                Modifier.size(104.dp).clip(RoundedCornerShape(18.dp)),
+                Modifier.size(78.dp).clip(RoundedCornerShape(18.dp)),
                 contentScale = ContentScale.Crop,
             )
-            app != null -> AppIcon(app, 104.dp)
+            app != null -> AppIcon(app, 78.dp)
             else -> Box(
-                Modifier.size(104.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.10f)),
+                Modifier.size(78.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Filled.PlayArrow, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(32.dp))
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title ?: "Nothing playing", fontSize = 32.sp, fontWeight = FontWeight.SemiBold,
+            Text(title ?: "Nothing playing", fontSize = 27.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle ?: if (title != null) (if (playing) "Playing" else "Paused") else "Pick something below",
                 fontSize = 19.sp, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -987,8 +984,16 @@ private fun AppIcon(app: StreamingApp, size: Dp) {
         if (b != null) {
             Image(b, app.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
-            Box(Modifier.fillMaxSize().background(Color(app.color)), contentAlignment = Alignment.Center) {
-                Text(app.name.take(1), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold)
+            Box(Modifier.fillMaxSize().background(Color(app.color)).padding(horizontal = size * 0.08f), contentAlignment = Alignment.Center) {
+                Text(
+                    app.name,
+                    fontSize = (size.value * if (app.name.length > 10) 0.16f else 0.20f).sp,
+                    lineHeight = (size.value * 0.22f).sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -1017,18 +1022,9 @@ private fun AppTile(app: StreamingApp, size: Dp, onLongClick: (() -> Unit)? = nu
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.shadow(10.dp, RoundedCornerShape(size * 0.18f))) {
-            AppIcon(app, size * 0.66f)
+        Box(Modifier.shadow(10.dp, RoundedCornerShape(size * 0.225f))) {
+            AppIcon(app, size)
         }
-        Text(
-            app.name,
-            fontSize = (size.value * 0.11f).coerceIn(10f, 15f).sp,
-            fontWeight = FontWeight.Medium,
-            color = Color.White.copy(alpha = 0.9f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp),
-        )
     }
 }
 
@@ -1437,11 +1433,11 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, a
 private fun QuickChip(label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier
-            .height(54.dp)
+            .height(46.dp)
             .glassPanel(27.dp)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+    ) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 }
 
 
@@ -1631,24 +1627,25 @@ private fun ContinueTile(size: Dp, onClick: () -> Unit) {
     ) {
         Box(
             Modifier
-                .shadow(10.dp, RoundedCornerShape(size * 0.18f))
-                .size(size * 0.58f)
-                .clip(RoundedCornerShape(size * 0.18f))
-                .background(Brush.linearGradient(listOf(blue, deepBlue))),
+                .shadow(10.dp, RoundedCornerShape(size * 0.225f))
+                .size(size)
+                .clip(RoundedCornerShape(size * 0.225f))
+                .background(Brush.linearGradient(listOf(blue, deepBlue)))
+                .padding(horizontal = size * 0.06f),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.History, "Continue Watching", tint = Color.White, modifier = Modifier.size(size * 0.42f))
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(Icons.Filled.History, "Continue Watching", tint = Color.White, modifier = Modifier.size(size * 0.34f))
+                Text(
+                    "Continue Watching",
+                    fontSize = (size.value * 0.15f).sp,
+                    lineHeight = (size.value * 0.18f).sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 2,
+                )
+            }
         }
-        Text(
-            "Continue Watching",
-            fontSize = (size.value * 0.10f).coerceIn(9f, 14f).sp,
-            fontWeight = FontWeight.Medium,
-            color = Color.White.copy(alpha = 0.9f),
-            maxLines = 2,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp),
-        )
     }
 }
 
