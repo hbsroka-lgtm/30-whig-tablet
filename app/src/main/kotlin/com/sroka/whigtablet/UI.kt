@@ -170,14 +170,12 @@ private fun SignIn(ha: Ha) {
                 color = Color.White.copy(alpha = 0.7f),
             )
             OutlinedTextField(
-                        colors = fieldColors(),
-                url, { url = it }, label = { Text("Home Assistant address") },
+                url, { url = it }, label = { Text("Home Assistant address") }, colors = fieldColors(),
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
             OutlinedTextField(
-                        colors = fieldColors(),
-                token, { token = it }, label = { Text("Long-lived access token") },
+                token, { token = it }, label = { Text("Long-lived access token") }, colors = fieldColors(),
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 visualTransformation = PasswordVisualTransformation(),
             )
@@ -775,6 +773,7 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, o
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (heard != null) { text = heard; go(heard) }
+        else status = "Didn't hear anything. If voice doesn't work on this tablet, tap the text box and use the microphone key on the keyboard"
     }
 
     AlertDialog(
