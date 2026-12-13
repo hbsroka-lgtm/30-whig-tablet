@@ -342,10 +342,9 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
     var found by remember { mutableStateOf<Updater.Found?>(null) }
-    // Ambient header: clock, weather, today's games.
+    // Ambient header: clock and weather.
     var clock by remember { mutableStateOf(Date()) }
     var weather by remember { mutableStateOf<Pair<String, Int?>?>(null) }
-    var games by remember { mutableStateOf<List<Assistant.Game>>(emptyList()) }
     LaunchedEffect(Unit) {
         while (true) {
             clock = Date()
@@ -355,7 +354,6 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     LaunchedEffect(Unit) {
         while (true) {
             weather = ha.weather()
-            games = Assistant.games().filter { it.networks.isNotEmpty() }.take(14)
             delay(15 * 60_000)
         }
     }
@@ -461,7 +459,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 prefs.edit().putString("device_living", room.devices[i].player).apply()
             }
             Row(Modifier.padding(start = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                GlassButton(Icons.Filled.Mic, "Ask", 56.dp, tint = Color(0xFF7DFFB0)) { listen() }
+                GlassButton(Icons.Filled.Mic, "Ask", 96.dp, primary = true, tint = Color.White) { listen() }
                 GlassButton(Icons.Filled.Lightbulb, "Lights", 50.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
                 GlassButton(Icons.Filled.Tune, "Home", 50.dp, tint = Color(0xFFFF9F6B)) { homeOpen = true }
                 Box {
@@ -514,43 +512,6 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                             },
                         )
                         DropdownMenuItem(text = { Text("Sign out") }, onClick = { menuOpen = false; ha.signOut() })
-                    }
-                }
-            }
-        }
-
-        if (games.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                games.forEach { game ->
-                    val network = game.networks.firstOrNull()
-                    Column(
-                        Modifier
-                            .glassPanel(22.dp)
-                            .clickable {
-                                val overrides = Assistant.parseChannels(prefs.getString("yt_channels", "") ?: "")
-                                val tuned = Channels.idFor(network, overrides) != null
-                                announce(
-                                    if (tuned) "Tuning to $network…"
-                                    else "Opening YouTube TV. $network needs one tap in the guide",
-                                )
-                                enqueue { ha.tuneChannel(network, overrides) }
-                            }
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
-                    ) {
-                        Text(
-                            game.shortName,
-                            fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                        Text(
-                            listOf(game.whenLabel(), network ?: "").filter { it.isNotBlank() }.joinToString(" · "),
-                            fontSize = 14.sp,
-                            color = if (game.live) Color(0xFF7DFFB0) else Color.White.copy(alpha = 0.7f),
-                            maxLines = 1,
-                        )
                     }
                 }
             }
