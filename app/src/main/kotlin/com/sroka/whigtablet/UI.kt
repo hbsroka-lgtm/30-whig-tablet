@@ -19,6 +19,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Input
 import androidx.compose.material.icons.filled.Keyboard
@@ -362,6 +365,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     var healthOpen by remember { mutableStateOf(false) }
     var watchEntries by remember { mutableStateOf(WatchLog.load(prefs)) }
     var searchOpen by remember { mutableStateOf(false) }
+    var watchOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var inputOpen by remember { mutableStateOf(false) }
     var lightsOpen by remember { mutableStateOf(false) }
@@ -496,6 +500,20 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     if (lightsOpen) LightsDialog(ha) { lightsOpen = false }
     if (homeOpen) HomeDialog(ha) { homeOpen = false }
     if (searchOpen) SearchDialog(ha) { searchOpen = false }
+    if (watchOpen) {
+        ContinueWatchingDialog(
+            entries = watchEntries.take(12),
+            onRemove = { entry ->
+                watchEntries = WatchLog.remove(prefs, entry)
+                announce("Removed ${entry.title}")
+            },
+            onPick = { entry ->
+                watchOpen = false
+                openWatch(entry)
+            },
+            onClose = { watchOpen = false },
+        )
+    }
     if (healthOpen) {
         val down = mutableListOf<String>()
         if (!ha.online || !ha.wsUp) down.add("Home Assistant connection is down")
@@ -548,7 +566,9 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     if (assistOpen) AssistantDialog(ha, prefs, assistPreset, assistSpeak) { assistOpen = false; assistPreset = null; assistSpeak = false }
 
     val apps = StreamingApp.available(tv.kind)
-    val tiles: List<StreamingApp?> = apps.filter { it.name != "Plex" } + (if (tv.kind == TVKind.APPLE_TV) listOf(null) else emptyList())
+    // First tile is Continue Watching (sentinel), then the apps, then RedZone.
+    val tiles: List<StreamingApp?> = listOf(StreamingApp("Continue Watching", "", null, 0xFF2F6BFF, "")) +
+        apps.filter { it.name != "Plex" } + (if (tv.kind == TVKind.APPLE_TV) listOf(null) else emptyList())
     val shownApp = StreamingApp.all.firstOrNull { it.appleSource == appName || it.name == appName }
         ?: StreamingApp.all.firstOrNull {
             it.appleSource == subtitle || it.appleSource == title || it.name == subtitle || it.name == title
@@ -740,7 +760,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             val right: @Composable (Modifier) -> Unit = { m ->
                 BoxWithConstraints(m) {
                     val gap = 10.dp
-                    val extraRows = if (watchEntries.isEmpty()) 2 else 3
+                    val extraRows = 2
                     var cols = 4
                     var best = 0.dp
                     for (c in listOf(3, 4, 5, 6)) {
@@ -755,23 +775,6 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                         verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        if (watchEntries.isNotEmpty()) {
-                            Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(gap),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                watchEntries.take(6).forEach { entry ->
-                                    WatchCard(
-                                        entry, g,
-                                        onRemove = {
-                                            watchEntries = WatchLog.remove(prefs, entry)
-                                            announce("Removed ${entry.title}")
-                                        },
-                                    ) { openWatch(entry) }
-                                }
-                            }
-                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             GlassButton(Icons.Filled.ArrowBack, "Back", s) { press(Key.BACK) }
                             GlassButton(Icons.Filled.Menu, "Menu", s) { press(Key.MENU) }
@@ -785,7 +788,9 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                         tiles.chunked(cols).forEach { rowApps ->
                             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                                 rowApps.forEach { app ->
-                                    if (app != null) {
+                                    if (app != null && app.name == "Continue Watching") {
+                                        ContinueTile(g) { watchOpen = true }
+                                    } else if (app != null) {
                                         AppTile(app, g) {
                                             announce("Opening ${app.name}…"); enqueue { ha.launch(app, tv) }
                                         }
@@ -1600,9 +1605,95 @@ private fun normalizeAppName(app: String): String = when (app.lowercase()) {
     else -> app
 }
 
-@androidx.compose.runtime.Composable
-private fun WatchCard(entry: WatchEntry, size: androidx.compose.ui.unit.Dp, onRemove: () -> Unit, onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ContinueTile(size: Dp, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.92f else 1f, label = "tile")
+    val haptic = LocalHapticFeedback.current
+    Column(
+        Modifier
+            .size(size)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .combinedClickable(
+                interactionSource = source,
+                indication = null,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier
+                .shadow(10.dp, RoundedCornerShape(size * 0.18f))
+                .size(size * 0.8f)
+                .clip(RoundedCornerShape(size * 0.18f))
+                .background(Brush.linearGradient(listOf(blue, deepBlue))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.History, "Continue Watching", tint = Color.White, modifier = Modifier.size(size * 0.42f))
+        }
+        Text(
+            "Continue Watching",
+            fontSize = (size.value * 0.10f).coerceIn(9f, 14f).sp,
+            fontWeight = FontWeight.Medium,
+            color = Color.White.copy(alpha = 0.9f),
+            maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 5.dp),
+        )
+    }
+}
+
+/** Popup listing tracked shows. Tap to watch, long-press to remove. */
+@Composable
+private fun ContinueWatchingDialog(
+    entries: List<WatchEntry>,
+    onRemove: (WatchEntry) -> Unit,
+    onPick: (WatchEntry) -> Unit,
+    onClose: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Continue Watching", fontWeight = FontWeight.Bold) },
+        text = {
+            if (entries.isEmpty()) {
+                Text(
+                    "Nothing here yet. Shows you watch for a few minutes will appear here.",
+                    color = Color.White.copy(alpha = 0.8f),
+                )
+            } else {
+                Column(
+                    Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    entries.forEach { entry ->
+                        WatchRow(entry, onRemove = { onRemove(entry) }) { onPick(entry) }
+                    }
+                    Text(
+                        "Long-press a show to remove it.",
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.55f),
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onClose) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun WatchRow(entry: WatchEntry, onRemove: () -> Unit, onClick: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
     val label = listOfNotNull(
         entry.channel ?: entry.app,
         entry.room,
@@ -1610,8 +1701,7 @@ private fun WatchCard(entry: WatchEntry, size: androidx.compose.ui.unit.Dp, onRe
     ).joinToString(" · ")
     Column(
         Modifier
-            .width(size * 1.7f)
-            .height(size * 0.78f)
+            .fillMaxWidth()
             .background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(14.dp))
             .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
             .combinedClickable(
@@ -1626,12 +1716,12 @@ private fun WatchCard(entry: WatchEntry, size: androidx.compose.ui.unit.Dp, onRe
                     onClick()
                 },
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
             entry.title,
-            fontSize = 15.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
             color = Color.White,
             maxLines = 2,
@@ -1639,7 +1729,7 @@ private fun WatchCard(entry: WatchEntry, size: androidx.compose.ui.unit.Dp, onRe
         )
         Text(
             label,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             color = Color.White.copy(alpha = 0.65f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
