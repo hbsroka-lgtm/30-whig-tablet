@@ -983,6 +983,53 @@ private fun AppIcon(app: StreamingApp, size: Dp) {
         val b = bitmap
         if (b != null) {
             Image(b, app.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else if (app.name == "FOX Sports") {
+            // FOX navy tile, bold stacked wordmark filling the tile like the real app icon.
+            Box(Modifier.fillMaxSize().background(Color(0xFF003DA5)), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "FOX",
+                        color = Color.White,
+                        fontSize = (size.value * 0.34f).sp,
+                        lineHeight = (size.value * 0.36f).sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (size.value * 0.02f).sp,
+                    )
+                    Text(
+                        "SPORTS",
+                        color = Color.White,
+                        fontSize = (size.value * 0.17f).sp,
+                        lineHeight = (size.value * 0.19f).sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (size.value * 0.06f).sp,
+                    )
+                }
+            }
+        } else if (app.name == "Gotham Sports") {
+            // Dark Gotham tile, clean stacked name with a blue accent bar.
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B1F4A)), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "GOTHAM",
+                        color = Color.White,
+                        fontSize = (size.value * 0.21f).sp,
+                        lineHeight = (size.value * 0.24f).sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (size.value * 0.04f).sp,
+                    )
+                    Spacer(Modifier.height(size * 0.05f))
+                    Box(Modifier.width(size * 0.42f).height(size * 0.035f).background(Color(0xFF2E7CF6), RoundedCornerShape(50)))
+                    Spacer(Modifier.height(size * 0.05f))
+                    Text(
+                        "SPORTS",
+                        color = Color(0xFFBFD6FF),
+                        fontSize = (size.value * 0.15f).sp,
+                        lineHeight = (size.value * 0.17f).sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (size.value * 0.14f).sp,
+                    )
+                }
+            }
         } else {
             Box(Modifier.fillMaxSize().background(Color(app.color)).padding(horizontal = size * 0.08f), contentAlignment = Alignment.Center) {
                 Text(
