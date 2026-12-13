@@ -6,7 +6,7 @@ package com.sroka.whigtablet
  *
  * Most ids were verified Dec 13, 2026 by playing each channel on Heath's
  * own YouTube TV account. Local broadcast channels (CBS 2, NBC 4, FOX 5,
- * ABC 7, PIX 11, THIRTEEN, My9) and NFL RedZone are not baked in yet.
+ * ABC 7, PIX 11, THIRTEEN, My9) are not baked in yet.
  * Paste a link for them once in the assistant dialog under Channel links
  * and it is remembered as an override. YES, SNY and MSG are not in his
  * lineup. YouTube can rotate an id; a pasted override always wins.
@@ -26,6 +26,7 @@ object Channels {
         "NBC SPORTS NETWORK" to "oHFh9vgZlXY",
         "NBA TV" to "_KC2A5kGvLU",
         "NFL NETWORK" to "kxXL6iseurc",
+        "NFL REDZONE" to "SAUc2Q05UkE",
         "BTN" to "RtbXAh7Ll8E",
         "CBS SPORTS NETWORK" to "fGRTFzKDNAc",
         "GOLF CHANNEL" to "H4XVDtG277M",
