@@ -129,10 +129,10 @@ fun App(ha: Ha, prefs: SharedPreferences) {
     Surface(Modifier.fillMaxSize(), color = Color(0xFF1B3366), contentColor = Color.White) {
         Box(
             Modifier.fillMaxSize()
-                .background(Brush.linearGradient(listOf(Color(0xFF2B5CB8), Color(0xFF1B3366), Color(0xFF4A3590))))
+                .background(Brush.linearGradient(listOf(Color(0xFF214A9C), Color(0xFF14295C), Color(0xFF3E2E85))))
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF7DB8FF).copy(alpha = 0.45f), Color.Transparent),
+                        listOf(Color(0xFF7DB8FF).copy(alpha = 0.28f), Color.Transparent),
                         center = Offset(300f, 100f), radius = 1300f,
                     ),
                 )
@@ -218,7 +218,19 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             if (opening == message) opening = null
         }
     }
-    fun press(key: Key) { buzz(); enqueue { ha.press(key, tv, room) } }
+    var pendingNav by remember { mutableStateOf(0) }
+    fun press(key: Key) {
+        val nav = key == Key.UP || key == Key.DOWN || key == Key.LEFT || key == Key.RIGHT
+        if (nav) {
+            if (pendingNav >= 2) return
+            pendingNav++
+            buzz()
+            enqueue { try { ha.press(key, tv, room) } finally { pendingNav-- } }
+        } else {
+            buzz()
+            enqueue { ha.press(key, tv, room) }
+        }
+    }
 
     var title by remember { mutableStateOf<String?>(null) }
     var subtitle by remember { mutableStateOf<String?>(null) }
@@ -294,8 +306,8 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 val status = if (!ha.online) "Reconnecting to Home Assistant…" else ha.message ?: note
                 Text(
                     status ?: "30 Whig",
-                    fontSize = 13.sp,
-                    color = if (status != null) Color(0xFFFFA040) else Color.White.copy(alpha = 0.45f),
+                    fontSize = 15.sp,
+                    color = if (status != null) Color(0xFFFFD27A) else Color.White.copy(alpha = 0.7f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -317,19 +329,19 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                         .padding(horizontal = 22.dp, vertical = 13.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text("Watch TV", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-                GlassButton(Icons.Filled.Mic, "Ask", 48.dp, tint = Color(0xFF7DFFB0)) { assistOpen = true }
-                GlassButton(Icons.Filled.Lightbulb, "Lights", 48.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
+                GlassButton(Icons.Filled.Mic, "Ask", 58.dp, tint = Color(0xFF7DFFB0)) { assistOpen = true }
+                GlassButton(Icons.Filled.Lightbulb, "Lights", 58.dp, tint = Color(0xFFFFD866)) { lightsOpen = true }
                 Box {
-                    GlassButton(Icons.Filled.Input, "Input", 48.dp) { inputOpen = true }
+                    GlassButton(Icons.Filled.Input, "Input", 58.dp) { inputOpen = true }
                     DropdownMenu(expanded = inputOpen, onDismissRequest = { inputOpen = false }) {
                         DropdownMenuItem(text = { Text("TV: HDMI (Apple TV)") }, onClick = { inputOpen = false; enqueue { ha.selectSource("media_player.living_room_frame_tv", "HDMI") } })
                         DropdownMenuItem(text = { Text("TV: built-in apps") }, onClick = { inputOpen = false; enqueue { ha.selectSource("media_player.living_room_frame_tv", "TV") } })
                         DropdownMenuItem(text = { Text("Soundbar: TV audio") }, onClick = { inputOpen = false; enqueue { ha.selectSource("media_player.living_room", "TV") } })
                     }
                 }
-                GlassButton(Icons.Filled.PowerSettingsNew, "Power", 48.dp, tint = Color(0xFFFF6B6B)) { buzz(); enqueue { ha.power(tv) } }
+                GlassButton(Icons.Filled.PowerSettingsNew, "Power", 58.dp, tint = Color(0xFFFF8A8A)) { buzz(); enqueue { ha.power(tv) } }
                 Box {
-                    GlassButton(Icons.Filled.MoreVert, "More", 48.dp) { menuOpen = true }
+                    GlassButton(Icons.Filled.MoreVert, "More", 58.dp) { menuOpen = true }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(text = { Text("Turn off all TVs") }, onClick = { menuOpen = false; enqueue { ha.allOff() } })
                         DropdownMenuItem(
@@ -379,7 +391,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                 Column(m, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     NowPlaying(title, subtitle, shownApp, playing)
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        val padH = minOf(maxHeight, maxWidth * 0.62f)
+                        val padH = minOf(maxHeight, maxWidth * 0.55f)
                         TouchPad(Modifier.fillMaxWidth().height(padH)) { press(it) }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -501,10 +513,10 @@ private fun NowPlaying(title: String?, subtitle: String?, app: StreamingApp?, pl
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(title ?: "Nothing playing", fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
+            Text(title ?: "Nothing playing", fontSize = 25.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle ?: if (title != null) (if (playing) "Playing" else "Paused") else "Pick something below",
-                fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                fontSize = 17.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -580,7 +592,7 @@ private fun AppTile(app: StreamingApp, size: Dp, onClick: () -> Unit) {
 private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
     val send by rememberUpdatedState(onKey)
     val density = LocalDensity.current
-    val step = with(density) { 38.dp.toPx() }
+    val step = with(density) { 46.dp.toPx() }
     val slop = with(density) { 14.dp.toPx() }
     var finger by remember { mutableStateOf<Offset?>(null) }
     Box(
@@ -594,6 +606,7 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
                     var total = 0f
                     var ax = 0f
                     var ay = 0f
+                    var lastSent = 0L
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -607,9 +620,11 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
                         val dy = change.position.y - last.y
                         last = change.position
                         total += kotlin.math.abs(dx) + kotlin.math.abs(dy)
-                        ax += dx
-                        ay += dy
-                        while (kotlin.math.abs(ax) >= step || kotlin.math.abs(ay) >= step) {
+                        ax = (ax + dx).coerceIn(-step * 1.5f, step * 1.5f)
+                        ay = (ay + dy).coerceIn(-step * 1.5f, step * 1.5f)
+                        val now = change.uptimeMillis
+                        if (now - lastSent >= 130 && (kotlin.math.abs(ax) >= step || kotlin.math.abs(ay) >= step)) {
+                            lastSent = now
                             if (kotlin.math.abs(ax) >= kotlin.math.abs(ay)) {
                                 if (ax > 0) { send(Key.RIGHT); ax -= step } else { send(Key.LEFT); ax += step }
                             } else {
@@ -631,7 +646,7 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
                 )
             }
         }
-        Text("Swipe to move  ·  tap to select", color = Color.White.copy(alpha = 0.4f), fontSize = 18.sp, textAlign = TextAlign.Center)
+        Text("Swipe to move  ·  tap to select", color = Color.White.copy(alpha = 0.65f), fontSize = 20.sp, textAlign = TextAlign.Center)
     }
 }
 
