@@ -27,6 +27,7 @@ object Motion {
  */
 class MotionService : Service(), SensorEventListener {
     private var cpuLock: PowerManager.WakeLock? = null
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
     private var reference: FloatArray? = null
     private var stillSince = 0L
 
@@ -48,6 +49,9 @@ class MotionService : Service(), SensorEventListener {
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         if (cpuLock == null) {
             cpuLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "whig:motion").apply { acquire() }
+            // Keeps Wi-Fi from dozing so Home Assistant is always reachable.
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+            wifiLock = wifi.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "whig:wifi").apply { acquire() }
             val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
             sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
                 sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
@@ -93,6 +97,7 @@ class MotionService : Service(), SensorEventListener {
     override fun onDestroy() {
         (getSystemService(Context.SENSOR_SERVICE) as SensorManager).unregisterListener(this)
         cpuLock?.release()
+        wifiLock?.release()
         super.onDestroy()
     }
 }

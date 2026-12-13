@@ -108,7 +108,7 @@ Rules:
                 val url = if (json.has("url") && !json.isNull("url")) json.getString("url").ifBlank { null } else null
                 Decision(app, url, json.optString("say", "On it"), if (json.has("channel") && !json.isNull("channel")) json.getString("channel") else null)
             } catch (e: Exception) {
-                Decision(null, null, "Couldn't reach the assistant. Check Wi-Fi and the key")
+                Decision(null, null, "Couldn't reach the assistant (${e.javaClass.simpleName}: ${e.message?.take(80)})")
             } finally {
                 c.disconnect()
             }
