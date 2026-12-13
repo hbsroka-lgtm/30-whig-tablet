@@ -326,7 +326,34 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             val left: @Composable (Modifier) -> Unit = { m ->
                 Column(m, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     NowPlaying(title, subtitle, shownApp, playing)
-                    TouchPad(Modifier.weight(1f).fillMaxWidth()) { press(it) }
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        val padH = minOf(maxHeight, maxWidth * 0.62f)
+                        TouchPad(Modifier.fillMaxWidth().height(padH)) { press(it) }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        GlassButton(Icons.Filled.VolumeOff, "Mute", 60.dp) { press(Key.MUTE) }
+                        GlassButton(Icons.Filled.VolumeDown, "Volume down", 60.dp) { press(Key.VOLUME_DOWN) }
+                        Box(Modifier.weight(1f).height(60.dp), contentAlignment = Alignment.Center) {
+                            volume?.let { level ->
+                                val target = room.speaker ?: tv.player
+                                Slider(
+                                    value = level,
+                                    onValueChange = { dragging = true; volume = it },
+                                    onValueChangeFinished = {
+                                        dragging = false
+                                        buzz()
+                                        volume?.let { v -> enqueue { ha.setVolume(v.toDouble(), target) } }
+                                    },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = blue,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                                    ),
+                                )
+                            }
+                        }
+                        GlassButton(Icons.Filled.VolumeUp, "Volume up", 60.dp) { press(Key.VOLUME_UP) }
+                    }
                 }
             }
             val right: @Composable (Modifier) -> Unit = { m ->
@@ -336,7 +363,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                     var best = 0.dp
                     for (c in listOf(3, 4, 6)) {
                         val rows = (apps.size + c - 1) / c
-                        val fit = minOf((maxWidth - gap * (c - 1)) / c, (maxHeight - 64.dp - gap * (rows + 2)) / (rows + 2.7f))
+                        val fit = minOf((maxWidth - gap * (c - 1)) / c, (maxHeight - gap * (rows + 2)) / (rows + 2.0f))
                         if (fit > best) { best = fit; cols = c }
                     }
                     val g = best.coerceIn(50.dp, 170.dp)
@@ -355,30 +382,6 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                             GlassButton(Icons.Filled.FastRewind, "Rewind", s) { press(Key.REWIND) }
                             GlassButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play or pause", s * 1.15f, primary = true) { press(Key.PLAY_PAUSE) }
                             GlassButton(Icons.Filled.FastForward, "Forward", s) { press(Key.FORWARD) }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            GlassButton(Icons.Filled.VolumeDown, "Volume down", s) { press(Key.VOLUME_DOWN) }
-                            GlassButton(Icons.Filled.VolumeOff, "Mute", s) { press(Key.MUTE) }
-                            GlassButton(Icons.Filled.VolumeUp, "Volume up", s) { press(Key.VOLUME_UP) }
-                        }
-                        Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
-                            volume?.let { level ->
-                                val target = room.speaker ?: tv.player
-                                Slider(
-                                    value = level,
-                                    onValueChange = { dragging = true; volume = it },
-                                    onValueChangeFinished = {
-                                        dragging = false
-                                        buzz()
-                                        volume?.let { v -> enqueue { ha.setVolume(v.toDouble(), target) } }
-                                    },
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = Color.White,
-                                        activeTrackColor = blue,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.15f),
-                                    ),
-                                )
-                            }
                         }
                         apps.chunked(cols).forEach { rowApps ->
                             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -569,24 +572,6 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val dot = Color.White.copy(alpha = 0.22f)
-            val inset = 34.dp.toPx()
-            val c = Offset(size.width / 2, size.height / 2)
-            val ring = minOf(size.width, size.height) * 0.2f
-            drawCircle(Color.White.copy(alpha = 0.06f), ring * 1.9f, c)
-            drawCircle(Color.White.copy(alpha = 0.10f), ring * 1.9f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
-            drawCircle(Brush.radialGradient(listOf(blue.copy(alpha = 0.35f), Color.Transparent), center = c, radius = ring * 2.6f), ring * 2.6f, c)
-            drawCircle(Color.White.copy(alpha = 0.16f), ring, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-            val chev = Color.White.copy(alpha = 0.45f)
-            val w = 3.dp.toPx()
-            val r = 11.dp.toPx()
-            fun line(a: Offset, b: Offset) = drawLine(chev, a, b, w, androidx.compose.ui.graphics.StrokeCap.Round)
-            val ex = size.width - inset - 8.dp.toPx(); val sx = inset + 8.dp.toPx()
-            val ty = inset + 8.dp.toPx(); val by = size.height - inset - 8.dp.toPx()
-            line(Offset(c.x - r, ty + r), Offset(c.x, ty)); line(Offset(c.x, ty), Offset(c.x + r, ty + r))
-            line(Offset(c.x - r, by - r), Offset(c.x, by)); line(Offset(c.x, by), Offset(c.x + r, by - r))
-            line(Offset(sx + r, c.y - r), Offset(sx, c.y)); line(Offset(sx, c.y), Offset(sx + r, c.y + r))
-            line(Offset(ex - r, c.y - r), Offset(ex, c.y)); line(Offset(ex, c.y), Offset(ex - r, c.y + r))
             finger?.let {
                 drawCircle(
                     Brush.radialGradient(listOf(blue.copy(alpha = 0.55f), Color.Transparent), center = it, radius = 120.dp.toPx()),
@@ -594,6 +579,6 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
                 )
             }
         }
-        Text("OK", color = Color.White.copy(alpha = 0.55f), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text("Swipe to move  ·  tap to select", color = Color.White.copy(alpha = 0.4f), fontSize = 18.sp, textAlign = TextAlign.Center)
     }
 }
