@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -191,6 +192,7 @@ private fun SignIn(ha: Ha) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     val room = rooms[0]
@@ -242,6 +244,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
     var inputOpen by remember { mutableStateOf(false) }
     var lightsOpen by remember { mutableStateOf(false) }
     var assistOpen by remember { mutableStateOf(false) }
+    var assistPreset by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
@@ -293,7 +296,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             }
         }
     }
-    if (assistOpen) AssistantDialog(ha, prefs) { assistOpen = false }
+    if (assistOpen) AssistantDialog(ha, prefs, assistPreset) { assistOpen = false; assistPreset = null }
 
     val apps = StreamingApp.available(tv.kind)
     val shownApp = StreamingApp.all.firstOrNull { it.appleSource == appName || it.name == appName }
@@ -393,14 +396,16 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
             val left: @Composable (Modifier) -> Unit = { m ->
                 Column(m, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     NowPlaying(title, subtitle, shownApp, playing)
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        val padH = minOf(maxHeight, maxWidth * 0.55f)
-                        TouchPad(Modifier.fillMaxWidth().height(padH)) { press(it) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        QuickChip("🏈  RedZone", Modifier.weight(1f)) { announce("Finding RedZone…"); assistPreset = "NFL RedZone"; assistOpen = true }
+                        QuickChip("Giants game", Modifier.weight(1f)) { announce("Finding the Giants game…"); assistPreset = "the Giants game"; assistOpen = true }
+                        QuickChip("💡  Lights", Modifier.weight(1f)) { buzz(); lightsOpen = true }
                     }
+                    TouchPad(Modifier.weight(1f).fillMaxWidth()) { press(it) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        GlassButton(Icons.Filled.VolumeOff, "Mute", 60.dp) { press(Key.MUTE) }
-                        GlassButton(Icons.Filled.VolumeDown, "Volume down", 60.dp) { press(Key.VOLUME_DOWN) }
-                        Box(Modifier.weight(1f).height(60.dp), contentAlignment = Alignment.Center) {
+                        GlassButton(Icons.Filled.VolumeOff, "Mute", 72.dp) { press(Key.MUTE) }
+                        GlassButton(Icons.Filled.VolumeDown, "Volume down", 72.dp) { press(Key.VOLUME_DOWN) }
+                        Box(Modifier.weight(1f).height(72.dp), contentAlignment = Alignment.Center) {
                             volume?.let { level ->
                                 val target = room.speaker ?: tv.player
                                 Slider(
@@ -420,7 +425,7 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
                                 )
                             }
                         }
-                        GlassButton(Icons.Filled.VolumeUp, "Volume up", 60.dp) { press(Key.VOLUME_UP) }
+                        GlassButton(Icons.Filled.VolumeUp, "Volume up", 72.dp) { press(Key.VOLUME_UP) }
                     }
                 }
             }
@@ -502,25 +507,25 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
 @Composable
 private fun NowPlaying(title: String?, subtitle: String?, app: StreamingApp?, playing: Boolean) {
     Row(
-        Modifier.fillMaxWidth().glassPanel(24.dp).padding(14.dp),
+        Modifier.fillMaxWidth().glassPanel(28.dp).padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (app != null) {
-            AppIcon(app, 56.dp)
+            AppIcon(app, 92.dp)
         } else {
             Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.08f)),
+                Modifier.size(92.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Filled.PlayArrow, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(28.dp))
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(title ?: "Nothing playing", fontSize = 25.sp, fontWeight = FontWeight.SemiBold,
+            Text(title ?: "Nothing playing", fontSize = 30.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle ?: if (title != null) (if (playing) "Playing" else "Paused") else "Pick something below",
-                fontSize = 17.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                fontSize = 19.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -728,7 +733,7 @@ private fun LightsDialog(ha: Ha, onClose: () -> Unit) {
 
 
 @Composable
-private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, onClose: () -> Unit) {
+private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, preset: String?, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf(prefs.getString("claude_key", null)) }
     var keyInput by remember { mutableStateOf("") }
@@ -757,6 +762,10 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, onClose: () -> Uni
             }
             busy = false
         }
+    }
+
+    LaunchedEffect(Unit) {
+        if (preset != null && key != null) { text = preset; go(preset) }
     }
 
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -833,4 +842,16 @@ private fun AssistantDialog(ha: Ha, prefs: SharedPreferences, onClose: () -> Uni
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close", color = Color.White) } },
     )
+}
+
+
+@Composable
+private fun QuickChip(label: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .height(64.dp)
+            .glassPanel(32.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
 }

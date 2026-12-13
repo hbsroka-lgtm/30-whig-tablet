@@ -189,8 +189,7 @@ class Ha(private val prefs: SharedPreferences) {
 
     suspend fun launch(app: StreamingApp, tv: TVDevice) {
         when (tv.kind) {
-            TVKind.APPLE_TV -> call("media_player", "select_source",
-                mapOf("entity_id" to tv.player, "source" to app.appleSource))
+            TVKind.APPLE_TV -> openApp(app.appleSource, null)
             TVKind.SAMSUNG -> app.samsungId?.let {
                 call("media_player", "play_media", mapOf(
                     "entity_id" to tv.player, "media_content_type" to "app", "media_content_id" to it))
