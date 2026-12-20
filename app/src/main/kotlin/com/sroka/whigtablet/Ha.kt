@@ -2,6 +2,8 @@ package com.sroka.whigtablet
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
@@ -56,7 +58,7 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
     val pathLabel: String get() = if (local) "Local" else "Cloud"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().pingInterval(8, TimeUnit.SECONDS).build()
     @Volatile private var ws: WebSocket? = null
     @Volatile private var wsReady = false
     private val wsGen = AtomicInteger(0)
@@ -66,9 +68,32 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
     @Volatile private var started = false
     private var reconnectJob: Job? = null
     private var reconnectDelayMs = 3000L
-    private val offlineQueue = java.util.ArrayDeque<Triple<String, String, Map<String, Any?>>>()
+    private class Queued(val domain: String, val service: String, val data: Map<String, Any?>) {
+        val at = System.currentTimeMillis()
+    }
+    private val offlineQueue = java.util.ArrayDeque<Queued>()
+    /** Commands sent over the socket that Home Assistant has not answered yet. */
+    private val awaiting = ConcurrentHashMap<Int, String>()
 
-    init { start() }
+    init {
+        start()
+        watchNetwork()
+    }
+
+    /** Wi-Fi coming back (after a doze or a router restart) reconnects right away. */
+    private fun watchNetwork() {
+        val ctx = context ?: return
+        try {
+            val manager = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            var first = true
+            manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (first) { first = false; return }     // reported once at registration
+                    if (signedIn && !wsReady) reconnectNow()
+                }
+            })
+        } catch (e: Exception) { /* the timed reconnect still works */ }
+    }
 
     private fun isLocalAddress(url: String): Boolean {
         val host = try { URL(url).host.lowercase() } catch (e: Exception) { return false }
@@ -256,6 +281,13 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
                             }
                         }
                         "result" -> {
+                            // Home Assistant refused a command: say so instead of failing silently.
+                            val what = awaiting.remove(json.optInt("id"))
+                            if (what != null && !json.optBoolean("success", true)) {
+                                val reason = json.optJSONObject("error")?.optString("message").orEmpty()
+                                message = if (reason.isBlank()) "Home Assistant refused $what."
+                                          else "$what: $reason"
+                            }
                             if (json.optInt("id") == statesId) {
                                 val states = json.optJSONArray("result")
                                 if (states != null) {
@@ -310,15 +342,19 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
     private fun wsCall(domain: String, service: String, data: Map<String, Any?>): Boolean {
         val socket = ws
         if (!wsReady || socket == null) return false
+        val id = msgId.getAndIncrement()
+        if (awaiting.size > 200) awaiting.clear()
+        awaiting[id] = "$domain.$service"
         val payload = JSONObject()
-            .put("id", msgId.getAndIncrement())
+            .put("id", id)
             .put("type", "call_service")
             .put("domain", domain)
             .put("service", service)
             .put("service_data", jsonOf(data))
         return try {
-            socket.send(payload.toString())
+            socket.send(payload.toString()).also { sent -> if (!sent) awaiting.remove(id) }
         } catch (e: Exception) {
+            awaiting.remove(id)
             false
         }
     }
@@ -447,7 +483,7 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
                 online = false
             } else {
                 synchronized(offlineQueue) {
-                    if (offlineQueue.size < 50) offlineQueue.addLast(Triple(domain, service, data))
+                    if (offlineQueue.size < 50) offlineQueue.addLast(Queued(domain, service, data))
                 }
             }
             message = if (!online) "Can't reach Home Assistant. Retrying…" else e.message
@@ -752,7 +788,10 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
             offlineQueue.clear()
             copy
         }
-        for ((domain, service, data) in pending) wsCall(domain, service, data)
+        // A command that waited more than 15 seconds is dropped: replaying an old power or
+        // play/pause press long after the tap would do the opposite of what's wanted now.
+        val cutoff = System.currentTimeMillis() - 15_000
+        for (q in pending) if (q.at >= cutoff) wsCall(q.domain, q.service, q.data)
     }
 
     /** Manual reconnect, used by the health dot fix button. */

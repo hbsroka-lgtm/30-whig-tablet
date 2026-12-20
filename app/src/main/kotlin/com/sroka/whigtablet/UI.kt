@@ -148,19 +148,19 @@ private fun Modifier.glassPanel(radius: Dp): Modifier {
 
 @Composable
 fun App(ha: Ha, prefs: SharedPreferences) {
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF070D1D), contentColor = Color.White) {
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0D10), contentColor = Color.White) {
         Box(
             Modifier.fillMaxSize()
-                .background(Brush.linearGradient(listOf(Color(0xFF0B1730), Color(0xFF070D1D), Color(0xFF120E2A))))
+                .background(Brush.linearGradient(listOf(Color(0xFF101318), Color(0xFF0B0D10), Color(0xFF0E1016))))
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF7DB8FF).copy(alpha = 0.10f), Color.Transparent),
+                        listOf(Color(0xFF2F7BFF).copy(alpha = 0.30f), Color.Transparent),
                         center = Offset(300f, 100f), radius = 1300f,
                     ),
                 )
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFFB07CFF).copy(alpha = 0.12f), Color.Transparent),
+                        listOf(Color(0xFF1F4D9E).copy(alpha = 0.32f), Color.Transparent),
                         center = Offset(2200f, 1300f), radius = 1400f,
                     ),
                 ),
@@ -575,6 +575,11 @@ private fun RemoteScreen(ha: Ha, prefs: SharedPreferences) {
         }
 
     Box(Modifier.fillMaxSize()) {
+    // Like the iPhone app: a heavy blur of what's playing tints the whole screen.
+    val backdropArt = artwork
+    if (backdropArt != null && Build.VERSION.SDK_INT >= 31) {
+        Image(backdropArt, null, Modifier.fillMaxSize().blur(80.dp), contentScale = ContentScale.Crop, alpha = 0.38f)
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // Top bar
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -898,7 +903,7 @@ private fun NowPlaying(
             Text(subtitle ?: if (title != null) (if (playing) "Playing" else "Paused") else "Pick something below",
                 fontSize = 19.sp, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (title != null && durationSec > 4 * 3600) {
-                Text("Live", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFF6B6B))
+                LiveBadge()
             } else if (durationSec > 0 && title != null) {
                 val fraction = (scrub ?: (livePosition / durationSec).toFloat()).coerceIn(0f, 1f)
                 Slider(
@@ -1782,5 +1787,29 @@ private fun WatchRow(entry: WatchEntry, onRemove: () -> Unit, onClick: () -> Uni
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 3.dp),
         )
+    }
+}
+
+/** LIVE pill with a pulsing dot, matching the iPhone app. */
+@Composable
+private fun LiveBadge() {
+    var dim by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(900)
+            dim = !dim
+        }
+    }
+    val dot by animateFloatAsState(if (dim) 0.25f else 1f, label = "live")
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xFFE5282F))
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White.copy(alpha = dot)))
+        Text("LIVE", fontSize = 14.sp, fontWeight = FontWeight.Black, color = Color.White)
     }
 }
