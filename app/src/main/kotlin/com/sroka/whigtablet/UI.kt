@@ -155,14 +155,14 @@ fun App(ha: Ha, prefs: SharedPreferences) {
                 .background(Brush.linearGradient(listOf(Color(0xFF101318), Color(0xFF0B0D10), Color(0xFF0E1016))))
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF2F7BFF).copy(alpha = 0.30f), Color.Transparent),
-                        center = Offset(300f, 100f), radius = 1300f,
+                        listOf(Color(0xFF2F7BFF).copy(alpha = 0.20f), Color.Transparent),
+                        center = Offset(200f, 0f), radius = 800f,
                     ),
                 )
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF1F4D9E).copy(alpha = 0.32f), Color.Transparent),
-                        center = Offset(2200f, 1300f), radius = 1400f,
+                        listOf(Color(0xFF1F4D9E).copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(2100f, 1300f), radius = 800f,
                     ),
                 ),
         ) {
@@ -899,8 +899,11 @@ private fun NowPlaying(
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title ?: "Nothing playing", fontSize = 27.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Long titles (a game's two team names) get a second line instead of being cut off.
+            val longTitle = (title?.length ?: 0) > 22
+            Text(title ?: "Nothing playing", fontSize = if (longTitle) 22.sp else 27.sp,
+                lineHeight = if (longTitle) 26.sp else 32.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = if (longTitle) 2 else 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle ?: if (title != null) (if (playing) "Playing" else "Paused") else "Pick something below",
                 fontSize = 19.sp, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (title != null && durationSec > 4 * 3600) {
@@ -1018,10 +1021,12 @@ private fun AppIcon(app: StreamingApp, size: Dp) {
                     Text(
                         "GOTHAM",
                         color = Color.White,
-                        fontSize = (size.value * 0.21f).sp,
-                        lineHeight = (size.value * 0.24f).sp,
+                        fontSize = (size.value * 0.17f).sp,
+                        lineHeight = (size.value * 0.20f).sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = (size.value * 0.04f).sp,
+                        letterSpacing = (size.value * 0.015f).sp,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                     Spacer(Modifier.height(size * 0.05f))
                     Box(Modifier.width(size * 0.42f).height(size * 0.035f).background(Color(0xFF2E7CF6), RoundedCornerShape(50)))
@@ -1029,10 +1034,12 @@ private fun AppIcon(app: StreamingApp, size: Dp) {
                     Text(
                         "SPORTS",
                         color = Color(0xFFBFD6FF),
-                        fontSize = (size.value * 0.15f).sp,
-                        lineHeight = (size.value * 0.17f).sp,
+                        fontSize = (size.value * 0.12f).sp,
+                        lineHeight = (size.value * 0.15f).sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (size.value * 0.14f).sp,
+                        letterSpacing = (size.value * 0.05f).sp,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
