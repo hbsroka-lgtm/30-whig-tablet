@@ -142,8 +142,9 @@ private fun Modifier.glassPanel(radius: Dp): Modifier {
     val shape = RoundedCornerShape(radius)
     return this
         .clip(shape)
-        .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.06f))))
-        .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.04f))))
+        // Lit from above, like glass: a bright top edge fading to almost nothing.
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.38f), Color.White.copy(alpha = 0.04f))), shape)
 }
 
 @Composable
@@ -961,7 +962,7 @@ private fun GlassButton(
     val fill = if (primary) {
         Brush.linearGradient(listOf(blue, deepBlue))
     } else {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.22f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.09f)))
     }
     Box(
         Modifier
@@ -970,7 +971,7 @@ private fun GlassButton(
             .then(if (primary) Modifier.shadow(18.dp, CircleShape, ambientColor = deepBlue, spotColor = deepBlue) else Modifier)
             .clip(CircleShape)
             .background(fill)
-            .border(1.dp, Color.White.copy(alpha = if (primary) 0.4f else 0.28f), CircleShape)
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.5f), Color.White.copy(alpha = 0.06f))), CircleShape)
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1088,6 +1089,10 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
     val step = with(density) { 46.dp.toPx() }
     val slop = with(density) { 14.dp.toPx() }
     var finger by remember { mutableStateOf<Offset?>(null) }
+    // A ring spreads out from each tap, so OK feels acknowledged.
+    var rippleAt by remember { mutableStateOf<Offset?>(null) }
+    val ripple = remember { androidx.compose.animation.core.Animatable(1f) }
+    val rippleScope = rememberCoroutineScope()
     Box(
         modifier
             .glassPanel(40.dp)
@@ -1105,7 +1110,14 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         finger = change.position
                         if (change.changedToUp()) {
-                            if (total < slop) send(Key.OK)
+                            if (total < slop) {
+                                send(Key.OK)
+                                rippleAt = change.position
+                                rippleScope.launch {
+                                    ripple.snapTo(0f)
+                                    ripple.animateTo(1f, androidx.compose.animation.core.tween(450))
+                                }
+                            }
                             break
                         }
                         if (!change.pressed) break
@@ -1148,8 +1160,17 @@ private fun TouchPad(modifier: Modifier, onKey: (Key) -> Unit) {
             drawCircle(Color.White.copy(alpha = 0.08f), radius = 40.dp.toPx(), center = center)
             finger?.let {
                 drawCircle(
-                    Brush.radialGradient(listOf(blue.copy(alpha = 0.28f), Color.Transparent), center = it, radius = 120.dp.toPx()),
-                    radius = 120.dp.toPx(), center = it,
+                    Brush.radialGradient(listOf(blue.copy(alpha = 0.42f), blue.copy(alpha = 0.10f), Color.Transparent), center = it, radius = 150.dp.toPx()),
+                    radius = 150.dp.toPx(), center = it,
+                )
+            }
+            val spread = ripple.value
+            val tapped = rippleAt
+            if (tapped != null && spread < 1f) {
+                drawCircle(
+                    blue.copy(alpha = (1f - spread) * 0.85f),
+                    radius = (24f + 120f * spread).dp.toPx(), center = tapped,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx()),
                 )
             }
         }

@@ -40,7 +40,25 @@ class EState(val value: String, val attrs: JSONObject)
 class Ha(private val prefs: SharedPreferences, private val context: Context? = null) {
     var baseUrl by mutableStateOf(prefs.getString("url", "") ?: "")
         private set
-    private var token = prefs.getString("token", "") ?: ""
+    private var token = loadToken()
+
+    /** The token is kept encrypted with a key that never leaves this tablet. */
+    private fun loadToken(): String {
+        prefs.getString("token_enc", null)?.let { Vault.open(it) }?.let { return it }
+        val plain = prefs.getString("token", "") ?: ""
+        if (plain.isNotBlank()) saveToken(plain)     // move an older plain copy into the vault
+        return plain
+    }
+
+    private fun saveToken(value: String) {
+        val sealed = Vault.seal(value)
+        // Only drop the plain copy once the encrypted one is proven readable.
+        if (sealed != null && Vault.open(sealed) == value) {
+            prefs.edit().putString("token_enc", sealed).remove("token").apply()
+        } else {
+            prefs.edit().putString("token", value).apply()
+        }
+    }
     var signedIn by mutableStateOf(baseUrl.isNotBlank() && token.isNotBlank())
         private set
     var message by mutableStateOf<String?>(null)
@@ -395,7 +413,8 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
         token = newToken.trim()
         return try {
             request("api/")
-            prefs.edit().putString("url", baseUrl).putString("token", token).apply()
+            prefs.edit().putString("url", baseUrl).apply()
+            saveToken(token)
             signedIn = true
             message = null
             local = isLocalAddress(baseUrl)
@@ -412,7 +431,7 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
         closeWs()
         started = false
         stateCache.clear()
-        prefs.edit().remove("token").apply()
+        prefs.edit().remove("token").remove("token_enc").apply()
         token = ""
         signedIn = false
     }
@@ -922,3 +941,44 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
 
 @Suppress("unused")
 private fun JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
+
+/** AES-GCM with a key held in the Android Keystore. Any failure returns null. */
+private object Vault {
+    private const val ALIAS = "whig_token"
+
+    private fun key(): javax.crypto.SecretKey {
+        val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? javax.crypto.SecretKey)?.let { return it }
+        val generator = javax.crypto.KeyGenerator.getInstance(
+            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            android.security.keystore.KeyGenParameterSpec.Builder(
+                ALIAS,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                    android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build(),
+        )
+        return generator.generateKey()
+    }
+
+    fun seal(text: String): String? = try {
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key())
+        val sealed = cipher.iv + cipher.doFinal(text.toByteArray(Charsets.UTF_8))
+        android.util.Base64.encodeToString(sealed, android.util.Base64.NO_WRAP)
+    } catch (e: Exception) {
+        null
+    }
+
+    fun open(sealed: String): String? = try {
+        val raw = android.util.Base64.decode(sealed, android.util.Base64.NO_WRAP)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key(), javax.crypto.spec.GCMParameterSpec(128, raw, 0, 12))
+        String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+    } catch (e: Exception) {
+        null
+    }
+}
