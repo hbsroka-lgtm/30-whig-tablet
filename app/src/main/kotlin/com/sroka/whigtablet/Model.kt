@@ -29,7 +29,6 @@ data class StreamingApp(
     companion object {
         val all = listOf(
             StreamingApp("Netflix", "Netflix", "3201907018807", 0xFFE50914, "com.netflix.Netflix"),
-            StreamingApp("YouTube", "YouTube", "111299001912", 0xFFCC0000, "com.google.ios.youtube"),
             StreamingApp("YouTube TV", "YouTube TV", "3201707014489", 0xFF8E1B2E, "com.google.ios.youtubeunplugged"),
             StreamingApp("Prime Video", "Prime Video", "3201910019365", 0xFF1073B5, "com.amazon.aiv.AIVApp"),
             StreamingApp("Disney+", "Disney+", "3201901017640", 0xFF113CCF, "com.disney.disneyplus"),
@@ -39,10 +38,11 @@ data class StreamingApp(
             StreamingApp("Paramount+", "Paramount+", "3201710014981", 0xFF0052CC, "com.cbsvideo.app"),
             StreamingApp("Apple TV", "TV", "3201807016597", 0xFF2C2C2E, "com.apple.tv"),
             StreamingApp("ESPN", "ESPN", null, 0xFFA30D12, "com.espn.ScoreCenter"),
-            StreamingApp("Gotham Sports", "Gotham Sports", null, 0xFF0B1F4A, "com.gothamsports.gotham"),
+            StreamingApp("Gotham Sports", "Gotham Sports", null, 0xFF0B1F4A, "6499055697"),
             StreamingApp("FOX Sports", "FOX Sports", "3201911019625", 0xFF003DA5, "com.uie.foxsports"),
             StreamingApp("Spotify", "Spotify", "3201606009684", 0xFF1DB954, "com.spotify.client"),
             StreamingApp("Plex", "Plex", "3201512006963", 0xFF8A6100, "com.plexapp.plex"),
+            StreamingApp("YouTube", "YouTube", "111299001912", 0xFFCC0000, "com.google.ios.youtube"),
         )
 
         fun available(kind: TVKind): List<StreamingApp> = when (kind) {

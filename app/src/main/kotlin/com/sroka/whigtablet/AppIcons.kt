@@ -34,7 +34,12 @@ object AppIcons {
             if (bytes == null) {
                 bytes = try {
                     val listing = JSONObject(
-                        String(download("https://itunes.apple.com/lookup?bundleId=${app.storeId}&country=us")),
+                        String(download(
+                            // A numeric id is an App Store id; anything else is a bundle id.
+                            if (app.storeId.all { it.isDigit() })
+                                "https://itunes.apple.com/lookup?id=${app.storeId}&country=us"
+                            else "https://itunes.apple.com/lookup?bundleId=${app.storeId}&country=us",
+                        )),
                     )
                     val art = listing.getJSONArray("results").getJSONObject(0).getString("artworkUrl512")
                     download(art).also { file.writeBytes(it) }

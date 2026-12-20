@@ -21,6 +21,13 @@ object WatchLog {
     private const val PREF = "watch_log"
     private const val MAX = 50
 
+    /** Apps that only show live TV. Nothing from them is worth "continuing". */
+    private val liveApps = setOf("youtube tv", "espn", "fox sports", "gotham sports")
+
+    /** Live TV (a channel, or an app that is all live) never goes in Continue Watching. */
+    fun isLive(app: String, channel: String?): Boolean =
+        channel != null || app.trim().lowercase() in liveApps
+
     fun load(prefs: SharedPreferences): List<WatchEntry> = try {
         val arr = JSONArray(prefs.getString(PREF, "[]") ?: "[]")
         (0 until arr.length()).mapNotNull { i ->
@@ -32,7 +39,7 @@ object WatchLog {
                 room = o.optString("room").ifBlank { null },
                 lastWatched = o.optLong("last"),
                 count = o.optInt("count", 1),
-            ).takeIf { it.title.isNotBlank() && it.app.isNotBlank() }
+            ).takeIf { it.title.isNotBlank() && it.app.isNotBlank() && !isLive(it.app, it.channel) }
         }.sortedByDescending { it.lastWatched }
     } catch (e: Exception) {
         emptyList()

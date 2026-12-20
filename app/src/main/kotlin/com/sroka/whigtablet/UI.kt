@@ -1659,6 +1659,9 @@ private fun watchEntryFrom(entity: String, attrs: org.json.JSONObject, whenMs: L
     if (attrs.str("media_content_type") == "music") return null
     val channel = attrs.str("media_channel") ?: attrs.str("channel_name")
         ?: if (app.equals("YouTube TV", true)) attrs.str("source") else null
+    // Live TV is left out: a channel, a live-only app, or something with no real end.
+    if (WatchLog.isLive(normalizeAppName(app), channel)) return null
+    if (attrs.optDouble("media_duration", 0.0) > 4 * 3600) return null
     val friendly = attrs.str("friendly_name")
     val room = friendly?.takeUnless {
         it.contains("Living Room", true) || it.equals("Apple TV", true)
