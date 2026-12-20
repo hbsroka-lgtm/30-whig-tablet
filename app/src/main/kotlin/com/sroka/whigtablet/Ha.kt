@@ -593,10 +593,22 @@ class Ha(private val prefs: SharedPreferences, private val context: Context? = n
         // Bit 128 means Home Assistant knows how to turn this player on.
         val features = current?.attrs?.optInt("supported_features", 0) ?: 0
         when {
-            current != null && current.value != "unavailable" && features and 128 != 0 ->
+            current != null && current.value != "unavailable" && features and 128 != 0 -> {
                 call("media_player", "turn_on", mapOf("entity_id" to tv.player))
+                // An Apple TV that is asleep sometimes ignores turn_on; its remote's wake-up is a second nudge.
+                if (tv.kind == TVKind.APPLE_TV && tv.remote != null) {
+                    call("remote", "send_command", mapOf("entity_id" to tv.remote, "command" to "wakeup"))
+                }
+            }
             tv.macs.isNotEmpty() -> {
-                tv.macs.forEach { call("wake_on_lan", "send_magic_packet", mapOf("mac" to it)) }
+                // One wake packet is easy to miss, mostly on Wi-Fi. Send up to four rounds,
+                // stopping as soon as the TV reports that it is on.
+                for (round in 0 until 4) {
+                    tv.macs.forEach { call("wake_on_lan", "send_magic_packet", mapOf("mac" to it)) }
+                    kotlinx.coroutines.delay(2500)
+                    val now = stateCache[tv.player]?.value
+                    if (now != null && now !in setOf("off", "standby", "unavailable", "unknown")) break
+                }
             }
             else -> message = "Power on isn't set up in Home Assistant for ${tv.label} yet."
         }
